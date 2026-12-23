@@ -1,0 +1,244 @@
+"""Small synchronous HTTP boundary shared by the public clients."""
+
+import http.client
+import json
+import math
+import os
+import socket
+import ssl
+import threading
+import time
+from concurrent.futures import Future
+from contextvars import Context, ContextVar
+from dataclasses import dataclass
+from email.utils import parsedate_to_datetime
+from typing import Protocol
+from urllib.parse import urlsplit
+
+from . import __version__
+
+AGENT = f"polywitness/{__version__}"
+
+
+request_deadline = ContextVar("request_deadline", default=None)
+
+
+def time_left(limit=None):
+    expires = request_deadline.get()
+    if expires is None:
+        return limit
+    left = expires - time.monotonic()
+    if left <= 0:
+        raise TimeoutError("request deadline")
+    return left if limit is None else min(left, limit)
+
+
+@dataclass
+class Response:
+    status: int
+    body: bytes
+    headers: dict
+
+    def json(self):
+        if self.status < 200 or self.status >= 300:
+            raise RemoteError(self)
+        return json.loads(self.body)
+
+
+class RemoteError(RuntimeError):
+    def __init__(self, response):
+        self.status = response.status
+        self.body = response.body.decode("utf8", "replace")
+        super().__init__(f"HTTP {self.status} {self.body}")
+
+
+class Transport(Protocol):
+    def request(self, url: str, body: bytes | None = None, timeout: float = 10) -> Response: ...
+
+
+class Offline(OSError):
+    pass
+
+
+def guard(url):
+    if os.getenv("POLYWITNESS_OFFLINE") == "1" and urlsplit(url).hostname not in {
+        "localhost",
+        "127.0.0.1",
+        "::1",
+    }:
+        raise Offline("offline")
+
+
+_resolving = {}
+_resolver_lock = threading.Lock()
+
+
+def resolve(host, port, secure, expires):
+    # The system resolver has no timeout. Share one outstanding lookup per
+    # destination, without giving it a socket, dispatch permit or reply handle.
+    key = host, port, secure
+    ready = Future()
+    with _resolver_lock:
+        shared = _resolving.setdefault(key, ready)
+
+    def publish(result=None, error=None):
+        with _resolver_lock:
+            del _resolving[key]
+        if error is None:
+            ready.set_result(result)
+        else:
+            ready.set_exception(error)
+
+    def lookup():
+        try:
+            addresses = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
+            context = ssl.create_default_context() if secure else None
+        except Exception as exc:
+            publish(error=exc)
+        else:
+            publish((addresses, context))
+
+    if shared is ready:
+        try:
+            threading.Thread(target=Context().run, args=(lookup,), daemon=True).start()
+        except RuntimeError as exc:
+            publish(error=exc)
+    return shared.result(timeout=max(0, expires - time.monotonic()))
+
+
+class Urllib:
+    def request(self, url, body=None, timeout=10):
+        expires = time.monotonic() + time_left(timeout)
+        guard(url)
+        parts = urlsplit(url)
+        method = "GET" if body is None else {"/books": "POST"}.get(parts.path)
+        if not parts.hostname or parts.scheme not in ("http", "https") or not method:
+            raise ValueError("unsupported public endpoint")
+        secure = parts.scheme == "https"
+        port = parts.port if parts.port is not None else (443 if secure else 80)
+        target = parts.path or "/"
+        if parts.query:
+            target += "?" + parts.query
+        headers = {
+            "User-Agent": AGENT,
+            "Accept": "application/json",
+            "Content-Type": "application/json",
+            "Connection": "close",
+        }
+
+        interrupted = threading.Event()
+
+        def remaining():
+            left = expires - time.monotonic()
+            if left <= 0 or interrupted.is_set():
+                raise TimeoutError("request deadline")
+            return left
+
+        conn = None
+        sock = None
+
+        def interrupt():
+            # Keep the connected socket even when getresponse hands ownership
+            # to a close-delimited response and clears conn.sock.
+            # A timer may wake just before the next monotonic clock tick.
+            interrupted.set()
+            active = sock
+            if active is not None:
+                try:
+                    active.shutdown(socket.SHUT_RDWR)
+                except OSError:
+                    pass
+
+        timer = threading.Timer(remaining(), interrupt)
+        timer.daemon = True
+        timer.start()
+        try:
+            addresses, context = resolve(parts.hostname, port, secure, expires)
+            error = OSError("no addresses")
+            for family, kind, protocol, _, address in addresses:
+                remaining()
+                try:
+                    sock = socket.socket(family, kind, protocol)
+                    sock.settimeout(remaining())
+                    sock.connect(address)
+                    break
+                except TimeoutError:
+                    raise
+                except OSError as exc:
+                    if sock is not None:
+                        sock.close()
+                        sock = None
+                    error = exc
+            else:
+                remaining()
+                raise error
+            if secure:
+                # Publish the TLS socket before the handshake can block.
+                sock = context.wrap_socket(
+                    sock, server_hostname=parts.hostname, do_handshake_on_connect=False
+                )
+                sock.settimeout(remaining())
+                sock.do_handshake()
+                conn = http.client.HTTPSConnection(parts.hostname, port, context=context)
+            else:
+                conn = http.client.HTTPConnection(parts.hostname, port)
+            sock.settimeout(remaining())
+            conn.sock = sock
+            conn.request(method, target, body, headers)
+            with conn.getresponse() as reply:
+                return Response(reply.status, reply.read(), dict(reply.headers.items()))
+        except http.client.HTTPException as exc:
+            raise OSError("invalid HTTP response") from exc
+        finally:
+            timer.cancel()
+            if conn is not None:
+                conn.close()
+            if sock is not None:
+                sock.close()
+            timer.join(timeout=0.05)
+            if time.monotonic() >= expires:
+                raise TimeoutError("response deadline")
+
+
+def parse_retry_after(headers, body=None, now=None):
+    raw = next((v for k, v in headers.items() if k.lower() == "retry-after"), None)
+    try:
+        if raw is None:
+            data = json.loads(body or b"{}") if not isinstance(body, dict) else body
+            raw = data.get("retry_after", data.get("retryAfter"))
+        try:
+            wait = float(raw)
+        except ValueError:
+            date = parsedate_to_datetime(raw)
+            if date.tzinfo is None:
+                return None
+            wait = date.timestamp() - (time.time() if now is None else now)
+        if math.isfinite(wait):
+            return min(900, max(1, wait))
+    except ValueError, TypeError, AttributeError, OverflowError:
+        pass
+    return None
+
+
+class TokenBucket:
+    def __init__(self, rate, capacity=1, clock=time.monotonic):
+        self.rate = rate
+        self.capacity = self.credit = capacity
+        self.clock = clock
+        self.last = clock()
+        self.lock = threading.Lock()
+
+    def take(self):
+        with self.lock:
+            now = self.clock()
+            self.credit = min(self.capacity, self.credit + (now - self.last) * self.rate)
+            self.last = now
+            if self.credit < 1:
+                return (1 - self.credit) / self.rate
+            self.credit -= 1
+            return 0
+
+    def wait(self):
+        while delay := self.take():
+            time.sleep(time_left(delay))
+            time_left()

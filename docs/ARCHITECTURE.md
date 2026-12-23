@@ -1,0 +1,159 @@
+# Architecture
+
+## Configuration
+
+The optional `polywitness.toml` is read from the current directory. Explicit flags override environment values, which override TOML, which overrides defaults. Environment names use the section path in uppercase, such as `POLYWITNESS_TAPE_DISCOVERY_TOP_N`. Lists use comma separators. Set `POLYWITNESS_OFFLINE=1` for loopback-only transport.
+
+```toml
+[tape]
+bind = "127.0.0.1"
+port = 8711
+max_assets_per_conn = 12
+max_conns = 8
+new_conn_spacing_s = 5
+ws_max_queue = 4096
+bba_grace_ms = 1000
+ring_min = 20
+ring_bytes = 134217728
+disk_floor_bytes = 2000000000
+disk_resume_margin_bytes = 1000000000
+recorder_fallback = true
+http_slots = 8
+replay_timeout_s = 2
+replay_index = ""
+replay_index_mode = "auto"
+
+[tape.discovery]
+top_n = 20
+watch_slugs = []
+watch_tokens = []
+
+[wallet]
+page_size = 1000
+max_pages = 1000
+# default_fee_rate is unset. Supply a fractional rate only if justified.
+
+[web]
+bind = "127.0.0.1"
+port = 8710
+```
+
+`POLYWITNESS_HOME` selects the data root. Windows otherwise uses the local application data directory under `polywitness`. The next choices are the XDG data directory and `~/.local/share/polywitness`.
+
+The tape and dashboard accept a non-loopback bind only on Linux with `POLYWITNESS_CONTAINER=1` and either `/.dockerenv` or `/run/.containerenv` present as a file. HTTP has no authentication. Keep published ports on loopback.
+
+## Receive-time model
+
+Discovery refreshes active markets by 24-hour volume every minute. Ended markets age out ten minutes after their end. Resolved assets retire on refresh. A bounded least-recently-used set keeps idle subscriptions temporarily. Requests for identical upstream resources share an in-flight future. Budget exhaustion and upstream backoff produce explicit errors.
+
+A reader queues frames with a receive timestamp. The FIFO worker also sequences session changes, timers and checkpoints. Venue timestamps are diagnostic. A reversal exceeding five seconds dirties the book. Crossed levels are dirty immediately. A disagreement with the reported best bid or ask can clear within the configured grace interval. A trade without a following snapshot becomes pending after 250 ms. Only healthy, synced books in the ok state expose levels. A reconnect changes the session and resets synchronization.
+
+Journal version 2 stores normalized events, checkpoints, gaps and watermarks in UTC `YYYY/MM/DD/HH/tape.jsonl.gz` segments. Every row carries `"v":2`. The writer seals each batch. Queue drops and disk pauses produce explicit intervals. Archival moves closed segments into `archive` under the recording directory. Retain that hierarchy when copying a recording.
+
+Rows can wait up to half a second in a batch before reaching disk and are invisible to recording lookups until written. A backlog or slow disk can add delay. An abrupt process stop can lose the last half second of batched rows, plus rows still queued. The recorder seals a gzip member in memory and writes it once. Start and gap markers trigger an immediate write; a clean stop drains the queue. When a batch write fails, the recorder attempts to preserve any newly written bytes before rolling back to the preceding sealed size. If preservation fails, it leaves the file intact for later repair.
+
+Version 1 could hide an interruption after a forced stop. The recorder checks the first row of each live and archived segment before creating or taking `.recorder.guard`, so a refused older folder remains unchanged. If damage prevents that initial check, it logs a warning. Only one recorder holds the folder lock. Stopping or closing the recorder releases it. Record into a new folder or move the old recording and its archive aside.
+
+With the guard held, startup checks the newest live gzip hour and resumes pending repairs. The writer also checks a changed append target. Repair scans gzip members and validates their rows. It can remove an incomplete final member once a complete current-version row is readable, including a torn member followed by zero-filled bytes or an entirely zero-filled suffix. Complete checksum failures, invalid complete rows, unknown versions, and damage before a later complete valid member prevent trimming. Readers and archive operations never repair archived or copied journals. A plain or archived hour cannot be shadowed by a new compressed hour.
+
+Before truncating, the recorder saves the exact suffix as a unique `saved-tail-*.bin`, flushes it to disk and publishes `.repair-pending.json` in the hour folder. The receipt identifies the saved bytes, length, prefix boundary and digests. Restart verifies those bytes before resuming any interrupted cut or gap append. The marker is cleared only after the gap is sealed. An interrupted gap append is itself preserved before retrying. Archiving checks for a pending marker and coordinates its move with the writer. The saved tails remain in the original hour folder.
+
+The repair gap carries `reason: write_error` and `repair: true`. Its start is the last sealed row, or the hour's start if none exists, clamped to the hour. Its end is the repair time clamped between that start and the hour's last millisecond. Replay leaves earlier intact history available. For a repair gap, a subsequent fresh snapshot or synced checkpoint in journal order restores depth for that asset, even when receive times tie or the clock rolls back. Ordinary gaps retain their existing checkpoint and receive-time rules. Pending evidence is read from the exact marker bytes captured with the hour's source identity. A loss interval starting before the last sealed row may itself have been in the discarded bytes and cannot be reconstructed. Analysis reports `incomplete` for `write_error` gaps and pending repairs.
+
+Replay checks all rows it reads, including those in a preceding hour needed for a checkpoint and a following hour needed for gaps. An incompatible version gives `unavailable` with reason `format_version`. The catalogue and analyzer read the whole recording, so an older hour anywhere in the folder prevents a complete result. The analyzer reports the error without publishing partial statistics. If damage stops the scan first, it reports that damage and does not probe later hours for versions.
+
+The recorder timestamps a `start` row before discovery. If writes pause, it holds the marker and writes it before any gap or data from that process. It prefers the marker's original UTC hour; if that hour cannot be appended to, it writes the original marker in a later writable hour, followed by the loss interval and new rows. If a connection was still open, replay stops trusting its book after the last row before the start. Replay returns `unavailable` with reason `recording_gap` until a fresh checkpoint or snapshot restores the book. The analyzer counts the missing interval once, closes all old connection times at the same boundary and marks the report incomplete. With no later row, replay returns `beyond_recording` and the analyzer measures only through the end of the file.
+
+A version 2 hour can lack a `start` row when the recorder started earlier. Partial recordings and older writers can also omit the marker. Watermarks during a quiet period look just like those written by a new process waiting for discovery. Initial checkpoints and metadata for newly tracked assets also lack a session. If a slot comes online again without a disconnect or a checkpoint replaces an active session without a subscription change, the exact stop time is unknowable. Replay and analysis treat the interval after the last session evidence through that conflict as missing. Each affected asset needs a new snapshot or synced checkpoint. The following-hour scan retains a leading start marker and opening slot and checkpoint identities so that evidence after an hour boundary also applies to the preceding hour. These checks cannot recover evidence outside the hours read.
+
+Even a quiet market gets watermarks. The loop sleeps 200 ms between iterations and schedules checkpoints every ten seconds. Both use receive times assigned before disk writes. Waiting for the state worker, checkpointing and archival can delay the next iteration without a fixed upper bound. With an open session, more than 30 seconds of unexplained silence (three nominal checkpoint periods) also breaks continuity. A long stall can therefore make replay unavailable. Explicit loss intervals keep their own reasons.
+
+An archived hour has a version 2 gap index beside its journal. It lists gaps whose start falls before the hour, so a prior-hour query can account for a later disconnect. Replay verifies the journal itself and rebuilds a missing, stale or incompatible index in memory. Recording directories can remain read-only during playback.
+
+The ring and disk readers apply the same book transitions. Disk fallback serializes replay. Its deadline covers waiting, bounded reads of up to 64 KiB and JSON decoding. Only completed answers enter the 64-entry cache, and their source checks include pending repair evidence. Missing data, expired deadlines and incompatible formats produce unavailable responses. The live ring continues to serve current in-memory history while disk writes or repairs are pending.
+
+Ordinary replay scans the whole hour for interruptions and backdated gaps. It recognizes short, flat price changes by matching the entire row, including its version and session. These rows advance the continuity checks even for other assets and times after the query. For the requested book, replay can defer up to 4,096 changes of at most 1,024 bytes each: at most 4,194,304 bytes of row payload, plus Python object overhead. A later checkpoint at or before the query replaces that work. Otherwise replay applies the changes in order before the next event or final answer. Longer rows and unrecognized layouts take the full JSON path.
+
+### Optional local replay index
+
+`polywitness tape index build --recording DIR --cache CACHE` selects closed UTC hours using the reader's live/archive and gzip/raw precedence. Repeat `--hour YYYY-MM-DDTHH` to narrow the selection. `tape index inspect --cache CACHE` lists the published generations and space used. `tape index verify --recording DIR --cache CACHE` checks the closed hours against their sources. A live prefix is checked by each lookup instead. `tape index remove --cache CACHE` accepts the same hour selection and removes old generations as well. The writer guard remains. Use an owner-controlled directory outside the recording and archive. Directory aliases and linked cache files cannot be used to write into the recording. Never import a cache from a recording supplier. Checksums cannot authenticate a pair of files replaced by someone controlling the account.
+
+The automatic builder follows only hours written or repaired by this recorder run. After each flush, the recorder makes the newest such hour available to its coordinator. One low-priority child folds complete gzip members without taking the journal writer lock. After the watermark and any pending start row clear an hour, the coordinator stops the live child before starting its final build. An explicit build accepts closed hours only.
+
+One cache writer holds the guard. Estimates and per-write checks cover the 512 MiB cache, including old and staged files, and the free-space floor plus resume margin. Only automatic builds may evict other hours. The current prefix stays available until its replacement is complete. A `.part` publication identifies a generation, the live path, file identity, byte boundary and SHA-256. A `.ref` publication identifies the final generation. A different publication kind, a changed source, a pending repair or invalid data prevents reuse. Readers recheck a final publication if an open raced its retirement of the prefix.
+
+The directory records whole-line block boundaries, receive times, ordinals and checkpoint recovery points. Raw ranges and groups of small gzip members reuse the journal. A gzip member that decodes to about 4 MiB or less is normally read in place. The builder saves independently compressed blocks of about 1 MiB for larger ones. It records all gaps, opening evidence, inferred interruptions, starts, final sessions, slots, coverage and last confirmation. This lets replay seek to the last eligible checkpoint, apply same-time changes in order and still account for losses discovered after the cutoff.
+
+Readers validate both the generation and its source under the same deadline as ordinary replay. A partial lookup reconstructs checkpoint state and restores continuity at the indexed boundary. It reads every remaining captured row, even after the requested instant. A following-hour scan accepts a verified prefix only once opening evidence is complete. Where earlier state matters, replay can seed from the preceding hour and then read the current file from its beginning. No query builds an index or changes the book response format.
+
+The 64 MiB additional working-memory budget uses bounded reads and conservative eligibility limits. The directory is capped at 2 MiB and 140,000 items, gap and opening evidence at 32 KiB, individual indexed rows at 128 KiB and each book at 16,384 combined bid and ask levels and 128 KiB of metadata, measured on the books the indexer rebuilds. Ordinary replay retains the journal's 8 MiB row rule. Old formats, the catalogue, analyzer and evidence reports get no acceleration. No component builds or refreshes an index during a read.
+
+The offline analyzer streams rows. If it stops before reading the recording to the end, it writes reports only outside the recording folder. If it analyzed no rows, it leaves earlier reports in place unless it found damage or an unsupported version. If it finds that an hour moved or changed during the read, the reason is `recording_changed`. If a file cannot be opened or read, it is `unreadable_file`. Neither counts as damage. Completeness is the share of checkpoint rows per state. Its false-dirty estimate compares dirty depth with the next snapshot. Mirrored prints are complementary prices of equal size on different assets in one market within a second. These checks are diagnostics and do not establish venue completeness.
+
+## HTTP and stdio
+
+Both servers require one Host header containing an IPv4 address, a bracketed IPv6 address, `localhost`, a name ending in `.localhost` or a single-label name such as `tape`, each with an optional port.
+
+The tape exposes GET routes `/health`, `/markets`, `/resolved`, `/book?asset=1`, `/book_at?asset=1&t=200`, `/trades` and `/states`. Times are Unix milliseconds. Depth accepts `levels`. Use `from` and `to` for a receive-time interval. The dashboard forwards known routes under `/api/tape/` and serves wallet data at `/api/wallet`. The wallet address goes in the X-Wallet header. The synchronous MCP server processes one JSON-RPC message per line.
+
+Stored recording rows have an 8 MiB limit including the newline, measured after gzip decompression. Replay rejects longer rows as `invalid_recording` and checks the caller's deadline while reading a large row and before decoding JSON.
+
+The dashboard reports when the configured tape server fails to answer. An explicit HTTP 503 from the tape server or a full dashboard worker pool still gives `busy`.
+
+## Wallet snapshots and interpretation
+
+### Data API v2
+
+The wallet client reads `https://data-api.polymarket.com/v2`. For each page it checks that `data` is a list of objects and that the boolean `pagination.has_more` agrees with `next_cursor`. Only a null cursor ends the walk. An empty nonterminal page or a cursor that repeats immediately raises `PaginationError`. A dashboard request shares its deadline across bucket waits and all ten summary calls. Outside a deadline the client retries transient HTTP and connection failures with backoff. Offline refusals are final.
+
+| Consumer | Request and interpretation |
+|---|---|
+| Activity | `/activity`, descending timestamp, all types including deposits and withdrawals. |
+| Trades | `/trades` with `taker_only=false`. Maker and taker fills of at least 0.01 share go to `trades.jsonl` as an independent observation. |
+| Position snapshots | `/positions` with `status=OPEN` or `CLOSED`, ascending timestamp, no time bounds. OPEN includes archived rows. |
+| Combo snapshots | The combo activity and position feeds use separate cursors. A repeated cursor anywhere in a snapshot walk stops the walk with `snapshot_shifted`. |
+| Conversion events | A conversion's event slug identifies the event record. The audit groups related trades by question ID, including those without a slug. |
+| Summary | Public profile plus user-stats, value, a current-value preview of 25 positions, four leaderboard periods and two user-pnl series. `markets_traded` counts distinct markets. `all_time_pnl` comes from user-stats. Both series retain the v2 points. A zero rank is unranked. |
+| MCP page tools | Pass `next_cursor` back as `cursor` until null. Pages default to 50 rows and cap at 200. They use the same sorts, with no pinned end and no local wallet filtering. |
+
+### History and checkpoints
+
+A complete history is one descending read of a fixed window, from the first record to an end pinned five minutes before the walk began, followed by a second read of its newest rows at a different page size that matched. Activity after the pinned end is not in the receipt; coverage shows the end.
+
+Walk 5 pins an independent Unix-second end for activity and trades. Every request, including cursor pages, sends `start=1` and the current upper bound. Without the start, older rows drop out after three years. Each raw timestamp must be an integer in range and cannot increase across pages or calls. The history and snapshot walks validate order before checking `proxy_wallet`. Sibling rows increase `excluded` and contribute no conditions. An invalid address gives `row_wallet_unknown`. Activity with only siblings gives `all_rows_excluded`, while an empty trades file is allowed.
+
+The first walk appends to the history JSON Lines file. A refresh writes a separate `.pending.jsonl` draft. After each flush, `meta.json` records the cursor, limit, end, current upper bound, last raw timestamp, counters, byte length and SHA-256. Resume checks the saved prefix and truncates any uncheckpointed tail. A refused cursor discards the boundary second and requests that whole second again using an inclusive upper bound. The restart subtracts that second's sibling count before replaying it. Repeated refusals can prevent progress through a tie larger than `max_pages × page_size` rows. With `cursor_refused`, retry collection with a larger page budget.
+
+The head check requests 1,000 rows, or 999 for a 1,000-row walk. It follows sibling-only pages and costs no history page budget. Each attempt can fetch the number of rows the walk read, including excluded sibling rows, plus one head check page width. A repeated cursor or an exhausted budget gives `history_shifted`. For each timestamp it compares identity multiplicities, ignoring profile changes and tie order. If a cursor remains, the final group may be a subset of the stored group with matching multiplicities for the observed copies. At the end of the feed the two sequences must match in full. A mismatch gives `history_shifted`. Run collection again to start that history over, particularly if records arrive more than five minutes late. A late addition after the check, a deep insertion, removal or reorder, or a fault repeated by both reads can escape detection.
+
+### Prices and publication
+
+The call finishing both histories rereads positions and closed positions into JSON snapshots. With calls spread over time, the ledger can end well before the marks are read. Nonzero `last_event_at` values must be non-decreasing. Missing, null and zero clocks count as `zero_clock` and have no ordering requirement. Both OPEN and CLOSED require a nonempty string `token_id`. A strictly later copy replaces the prior row at the end of the file and increments `repeated`. Other repeats and decreasing clocks give `snapshot_shifted`. Each page rewrites the growing snapshot. A refused position cursor or more than 1,000 pages per status leaves the folder incomplete. The latter gives `snapshot_page_limit` above one million rows at the default width.
+
+Gamma markets are requested in batches of 25 conditions with a separate lookup for resolved markets. Saved quotes can support estimates during an interrupted refresh. Only current responses count toward completion. Positions supply prices and labels. A silently omitted position or a new row behind the cursor can be missed. Inactive markets and holdings under 0.1 share are absent. The audit falls back to market prices and flags unpriced residuals as `mark_incomplete`.
+
+One collector at a time can write a wallet folder. The exclusive `collect.lock` records the process ID and start time. A persistent `.collect.guard` serializes stale lock replacement and is released by the OS on process exit. Offline verification takes no lock. It checks the row count, byte length and SHA-256 of each history and snapshot against the published metadata. Only a complete, verified receipt returns a generation identifier. A missing metadata file with local data is damage, as is an empty metadata object. A receipt from a walk before version 5 gives `legacy_receipt` and follows the same recovery path as damaged data. Collection stages a fresh repair in the wallet’s `recovery/draft` folder under the same exclusive lock. Before promotion it preserves the old files in a uniquely named folder under `recovery/`. An unfinished repair reports `recovery_pending` and inaccessible storage can report `recovery_failed`. Neither certifies a generation. A missing or changed history gives `stored_history_mismatch`.
+
+The audit takes cash from activity. The trades file provides a separate observation. The cash floor adds payouts, sales, merge proceeds and conversion releases, then subtracts purchases and split costs. The marked estimate adds priced holdings. Unpriced shares are reported separately. Only the command line and MCP server accept a claim. The optional claim comparison subtracts the claim from each estimate. The differences remain visible when the mark is incomplete, including when a combo, converted event or unsupported condition is excluded. On a complete snapshot with a complete mark, a marked difference greater than the larger of one cent and one millionth of gross volume adds `claim_difference` and sets `claim_differs` to true. All other supplied claims set `claim_differs` to false. `incomplete_walk_warning` tracks all reasons except `claim_difference`, including an invalid claim value. The comparison cannot establish that the two figures cover the same time period or use the same accounting method.
+
+The offline verifier separately checks the observed times on activity, combo activity, market positions and combo positions against the pinned activity end and an optional claim time. Both cutoffs include the named UTC second. A later event or unreadable clock blocks the experimental venue estimate. Different cutoffs without a later event permit a position estimate with a warning. An undated claim or differing cutoffs suppress the direct estimate-to-claim difference. Marks have no verified common timestamp. No rows are rewound or dropped to approximate a historical snapshot.
+
+The estimate sums reported market position PnL, subtracts estimated inactive outcome basis for settled converted events and adds reported resolved combo payouts less entry costs. Its `basis` field describes the reported position rows and inferred settlement allocation and states that the estimate cannot confirm a claim. Overlapping position feeds must agree on identity, event time, holdings, value, total PnL and open versus settled grouping. Any OPEN member keeps its entire converted event open. The venue estimate cannot validate its own inputs. It never replaces a ledger total or affects the audit verdict.
+
+Ordinary holdings must match the activity ledger to within 0.0001 shares, the observed reporting precision. A unique row may lack a current value, but a duplicate requires two agreeing values. Converted positions must match the reconciled Yes and No keys. Explicit zero average prices are unpriced. Missing prices on eligible single-input outputs leave the weights unknown and prevent an estimate. Each resolved combo needs both `realized_payout_usdc` and `entry_cost_usdc` for its matching position. Gross cost cannot substitute for the latter.
+
+For an already reconciled event with M slots and A active questions, a conversion of x sets releasing positive cash contributes x times (M − A) / M of hypothetical missing basis. A zero-release conversion instead carries proportional average cost from a uniquely identifiable No position. The estimate shares that cost across inactive slots and visible minted Yes outputs with a positive reported average price. Ambiguous input ownership, missing terms and conflicting trade order prevent this estimate. This model assumes historical membership matches the snapshot. The allocation rule was developed using very few wallets, and its general accuracy is unconfirmed. It can be wrong even when all conservation checks pass.
+
+Ordinary lots track shares in decimal units and compute average cost in chronological order. At least one microshare is required for a residual warning or blank redemption allocation. A separate reconciliation checks ordinary cash and marks against these lots before adding converted events. The tolerance uses the volume of those same lots.
+
+Converted events use the activity cash, recorded releases and the latest open or closed position per question and outcome. The checks in the README cover event identity, aggregate share conservation and cash release. They cannot prove that the venue uses the same cost basis. A failed event is excluded. If the scope of a conversion is unknown, the wallet totals are unusable. A missing event record appears by slug in the warnings. Accounted conversions disable the wallet-wide realized and unrealized split.
+
+Combo activity and positions require verified snapshots. A dedicated combo condition applies to the whole condition. On a condition shared with ordinary trades, a verified feed identifies combo tokens individually. Ordinary quotes remain available, and combo holdings cannot reprice ordinary or converted positions. The audit groups redemptions by token and transaction. It excludes a blank token that could duplicate a feed payout. The cent and share limits include their boundary values.
+
+Explicit fees, rebates, rewards, deposits, withdrawals, yield, referral rewards and incoming tips appear outside all nets and gross volume. A non-incoming tip, `MIGRATION`, `DIRECTIONAL_SPLIT`, `DIRECTIONAL_MERGE`, `THRESHOLD_COMPOSE`, `THRESHOLD_DECOMPOSE` or an unknown type gives `unsupported_activity_type`. The audit excludes the entire condition and reports its types, row count and cash. Missing cash is unknown. The fee report identifies trades from excluded conditions within its uncomputable count. Without a condition it excludes just the unsupported row. Conversions retain the separate `unsupported_conversion` diagnostic.
+
+For fee-era trades the scheduled fee is rate times price times one minus price times shares. The visibility floor is 0.0001 USDC. BUY implied fee is cash less price times shares. SELL reverses the subtraction. A visible implied fee of at least 0.00001 USDC is classified as taker. Missing rates or unusable values stay unclassified. These estimates depend on the public fields and are provisional.
+
+Gamma's `feeSchedule.rate` is a snapshot. For fills from November 20, 2026 at 23:59 UTC the audit uses the market coefficient with the linear taker-only curve. For earlier fee-era fills with positive schedules it estimates historical coefficients by `feeType`. Politics including elections, Finance Prices and Tech use 0.04, Culture and Economics use 0.05 and Crypto v2 uses 0.07. Sports v2 and v3 move from 0.03 to 0.05 on July 10 at 00:00 UTC. The audit does not assume every Sports v2 fill moved on that date, so both coefficients are considered until the November change. Unrecognized historical families with positive rates are excluded. Zero and disabled schedules cannot establish a maker fill. See the [venue timeline](https://docs.polymarket.com/changelog/predictions) and the [fee formula](https://docs.polymarket.com/trading/fees).
+
+The receipt counts rate sources before checking charges. Gamma charges of at least one quantum must match a candidate within one quantum. Material negative fees, unexplained charges and ambiguous visibility count as schedule conflicts within unclassifiable fills. This cannot establish every historical exemption or recover the exact schedule for an individual fill. Standalone flat `fee_rate` or `feeRate` inputs and the optional default for missing terms remain fixed visibility assumptions. The audit never subtracts these estimates from recorded cash.

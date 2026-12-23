@@ -1,0 +1,1 @@
+"""Synchronous newline-delimited MCP."""

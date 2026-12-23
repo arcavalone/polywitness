@@ -1,0 +1,21 @@
+services:
+  tape:
+    build: .
+    ports: ["127.0.0.1:8711:8711"]
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    volumes: [polywitness-data:/data]
+  dash:
+    build: .
+    command: ["polywitness", "dash", "--bind", "0.0.0.0", "--tape-url", "http://tape:8711"]
+    depends_on: [tape]
+    ports: ["127.0.0.1:8710:8710"]
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    volumes: [polywitness-data:/data:ro]
+volumes:
+  polywitness-data: {}

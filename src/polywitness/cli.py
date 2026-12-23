@@ -1,0 +1,261 @@
+import argparse
+import json
+import sys
+from contextlib import nullcontext
+from pathlib import Path
+
+from . import __version__
+from .config import INDEX_MODES, INDEX_WARNING, load
+from .paths import home, replay_cache
+from .wallet.comparison import MAX_CLOCK
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(prog="polywitness")
+    parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
+    parser.add_argument("--config")
+    commands = parser.add_subparsers(dest="command", required=True)
+    tape = commands.add_parser("tape").add_subparsers(dest="action", required=True)
+    run = tape.add_parser("run")
+    run.add_argument("--bind")
+    run.add_argument("--port", type=int)
+    run.add_argument("--top-n", type=int)
+    run.add_argument("--slug", action="append")
+    run.add_argument("--token", action="append")
+    run.add_argument("--recording", type=Path)
+    run.add_argument("--replay-index-mode", choices=INDEX_MODES, help=INDEX_WARNING)
+    analyze = tape.add_parser("analyze")
+    analyze.add_argument("path", nargs="?", type=Path)
+    analyze.add_argument("--recording", type=Path)
+    analyze.add_argument("--demo", action="store_true")
+    analyze.add_argument("--out", type=Path, default=Path.cwd())
+    analyze.add_argument("--cpu-budget-s", type=float, default=60)
+    index = tape.add_parser(
+        "index", help="Manage local replay indexes for live and closed hours."
+    )
+    actions = index.add_subparsers(dest="operation", required=True)
+    mode = actions.add_parser("mode", help="Show the configured replay index mode and cache.")
+    mode.add_argument("--recording", type=Path)
+    for operation in ("build", "inspect", "verify", "remove"):
+        sub = actions.add_parser(operation)
+        if operation in ("build", "verify"):
+            sub.add_argument("--recording", type=Path, required=True)
+        sub.add_argument("--cache", type=Path, required=operation in ("inspect", "remove"))
+        if operation in ("build", "remove"):
+            sub.add_argument(
+                "--hour",
+                action="append",
+                metavar="YYYY-MM-DDTHH",
+                help=(
+                    "Select a UTC hour. Repeat to select several. "
+                    + (
+                        "Defaults to all closed hours."
+                        if operation == "build"
+                        else "Defaults to all cached hours."
+                    )
+                ),
+            )
+    wallet = commands.add_parser("wallet").add_subparsers(dest="action", required=True)
+    for action in ("collect", "summary", "verify"):
+        sub = wallet.add_parser(action)
+        sub.add_argument("address", nargs="?")
+        sub.add_argument("--demo", action="store_true")
+        if action == "verify":
+            sub.add_argument("--claimed-pnl", type=float)
+            sub.add_argument(
+                "--claim-timestamp",
+                type=int,
+                help=f"Unix seconds for --claimed-pnl (1 through {MAX_CLOCK})",
+            )
+            sub.add_argument("--out", type=Path)
+        if action == "collect":
+            sub.add_argument(
+                "--page-size", type=int, help="Rows per cursor page (1 to 1000, default 1000)."
+            )
+            sub.add_argument(
+                "--max-pages",
+                type=int,
+                help="Limit new pages per history per call, excluding the head check. The call that finishes both "
+                "histories reads all quote snapshots in full.",
+            )
+    mcp = commands.add_parser("mcp")
+    sources = mcp.add_mutually_exclusive_group()
+    sources.add_argument("--tape-url")
+    sources.add_argument("--recording", type=Path)
+    dash = commands.add_parser("dash")
+    dash.add_argument("--bind")
+    dash.add_argument("--port", type=int)
+    dash.add_argument("--exit-after-ready", action="store_true", help=argparse.SUPPRESS)
+    options = dash.add_mutually_exclusive_group()
+    options.add_argument("--demo", action="store_true")
+    options.add_argument("--tape-url")
+    options.add_argument("--recording", type=Path)
+    args = parser.parse_args(argv)
+    try:
+        return dispatch(args)
+    except (ValueError, OSError, RuntimeError) as exc:
+        parser.error(str(exc))
+    except KeyboardInterrupt:
+        return 130
+
+
+def dispatch(args):
+    if args.command == "tape" and args.action == "run":
+        import asyncio
+
+        from .tape.app import serve
+
+        flags = {
+            "tape.port": args.port,
+            "tape.bind": args.bind,
+            "tape.replay_index_mode": args.replay_index_mode,
+            "tape.discovery.top_n": args.top_n,
+            "tape.discovery.watch_tokens": args.token,
+            "tape.discovery.watch_slugs": args.slug,
+        }
+        settings = load(args.config, flags)["tape"]
+        show_index_mode(settings["replay_index_mode"])
+        asyncio.run(serve(settings, args.recording or home() / "tape"))
+        return 0
+    flags = {}
+    if args.command == "wallet" and args.action == "collect":
+        flags = {"wallet.page_size": args.page_size, "wallet.max_pages": args.max_pages}
+    if args.command == "dash":
+        flags = {"web.bind": args.bind, "web.port": args.port}
+    cfg = load(args.config, flags)
+    if args.command == "tape":
+        if args.action == "index":
+            return index_command(args, cfg["tape"])
+
+        import tempfile
+
+        from .demo.generate import recording
+        from .tape.analyze import report_with_path
+
+        with tempfile.TemporaryDirectory() if args.demo else nullcontext() as tmp:
+            source = (
+                recording(Path(tmp))
+                if args.demo
+                else args.recording or args.path or home() / "tape"
+            )
+            result, path = report_with_path(source, args.out, args.cpu_budget_s)
+        if "message" in result:
+            print(result["message"], file=sys.stderr)
+        elif result["status"] != "complete":
+            print(f"The analysis is incomplete: {result['reason']}.", file=sys.stderr)
+        if path is not None:
+            print(path)
+        return 0 if result["status"] == "complete" else 2
+    if args.command == "wallet":
+        return wallet_command(args, cfg["wallet"])
+
+    from .tape.client import source
+
+    tape = source(
+        args.tape_url,
+        args.recording,
+        index=cfg["tape"]["replay_index"] or None,
+        index_mode=cfg["tape"]["replay_index_mode"],
+    )
+    if args.command == "mcp":
+        from .mcp.server import run
+        from .mcp.tools import Tools
+
+        return run(Tools(home(), tape, cfg["wallet"]["default_fee_rate"]))
+    from .web.server import serve
+
+    return serve(
+        cfg["web"],
+        home(),
+        tape,
+        args.demo,
+        args.exit_after_ready,
+        cfg["wallet"]["default_fee_rate"],
+    )
+
+
+def show_index_mode(mode):
+    print(f"Replay index mode is {mode}. {INDEX_WARNING}", file=sys.stderr, flush=True)
+
+
+def existing(folder, what):
+    if not Path(folder).is_dir():
+        raise ValueError(f"no {what} at {folder}")
+    return folder
+
+
+def index_command(args, cfg):
+    from .tape import index
+
+    if args.operation == "mode":
+        mode = cfg["replay_index_mode"]
+        show_index_mode(mode)
+        cache = replay_cache(args.recording or home() / "tape", cfg["replay_index"])
+        report = dict(mode=mode, cache=str(cache))
+    elif args.operation == "build":
+        if cfg["replay_index_mode"] == "off":
+            raise ValueError(
+                "replay index mode is off: set replay_index_mode to manual or auto in "
+                "polywitness.toml or POLYWITNESS_TAPE_REPLAY_INDEX_MODE to build an index"
+            )
+        existing(args.recording, "recording folder")
+        try:
+            report = index.build(
+                args.recording,
+                args.cache or replay_cache(args.recording, cfg["replay_index"]),
+                args.hour,
+                floor=cfg["disk_floor_bytes"] + cfg["disk_resume_margin_bytes"],
+                progress=lambda message: print(message, file=sys.stderr, flush=True),
+            )
+        except index.SkippedHours:
+            return 2
+    elif args.operation == "remove":
+        report = index.remove(existing(args.cache, "replay index"), args.hour)
+    elif args.operation == "verify":
+        cache = args.cache or replay_cache(args.recording, cfg["replay_index"])
+        existing(args.recording, "recording folder")
+        report = index.verify(args.recording, existing(cache, "replay index"))
+    else:
+        report = index.inspect(existing(args.cache, "replay index"))
+    print(json.dumps(report))
+    return 0
+
+
+def wallet_command(args, cfg):
+    import tempfile
+
+    from .demo.generate import wallet
+    from .wallet.client import PolymarketClient
+    from .wallet.collector import collect, directory, read
+    from .wallet.report import render, write
+    from .wallet.verify import verify
+
+    if bool(args.address) == args.demo:
+        raise ValueError("provide one address or --demo")
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp) if args.demo else home()
+        address = wallet(root) if args.demo else args.address
+        path = directory(root, address)
+        if args.action == "verify":
+            result = verify(
+                root,
+                address,
+                args.claimed_pnl,
+                cfg["default_fee_rate"],
+                claim_timestamp=args.claim_timestamp,
+            )
+            write(result, args.out or path)
+        elif args.action == "collect":
+            result = (
+                read(path, "meta")
+                if args.demo
+                else collect(
+                    root, address, PolymarketClient(), cfg["page_size"], cfg["max_pages"]
+                )
+            )
+        elif args.demo:
+            result = verify(root, address)
+        else:
+            result = PolymarketClient().summary(address)
+        print(render(result))
+        return 0

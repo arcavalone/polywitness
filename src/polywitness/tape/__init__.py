@@ -1,0 +1,1 @@
+"""Receive-time tape."""

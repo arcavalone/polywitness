@@ -1,0 +1,9 @@
+*
+!README.md
+!LICENSE
+!pyproject.toml
+!src/
+!src/**
+**/__pycache__
+**/*.pyc
+**/*.egg-info

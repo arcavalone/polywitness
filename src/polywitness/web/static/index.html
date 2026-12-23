@@ -1,0 +1,744 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Polywitness · Market observatory</title>
+<style>
+:root {
+  color-scheme: light;
+  --page: #eff4f4; --surface: #ffffff; --subtle: #f5f9f8;
+  --ink: #152b32; --muted: #52696e; --sea: #006c61; --line: #d9e3e3;
+  --control: #738a8d; --hover: #edf7f3; --pressed: #d8ede7; --focus: #005d87;
+  --action: #006c61; --action-hover: #00584e; --action-pressed: #00443c; --on-action: #ffffff;
+  --masthead: #102c34; --masthead-ink: #ffffff; --masthead-muted: #b9d1d2;
+  --mark: #8bdbb9; --tag: #e1f4ee; --chart: #00776b; --drawing: #297870;
+  --up: #06705d; --down: #ae452e; --warning: #994229;
+  --depth-buy: #d8ede7; --depth-sell: #f7dfcf; --drawing-fill: #ebf6f2; --drawing-dot: #eba453;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --page: #102026; --surface: #172d34; --subtle: #1e3a3f;
+    --ink: #edf6f5; --muted: #b9d1d2; --sea: #a2e5ce; --line: #3a5357;
+    --control: #78949a; --hover: #223d44; --pressed: #2a494d; --focus: #ffd08a;
+    --action: #8bdbb9; --action-hover: #abecd2; --action-pressed: #76c9a7; --on-action: #102c34;
+    --tag: #24493f; --chart: #8bdbb9; --drawing: #8bdbb9;
+    --up: #a2e5ce; --down: #ffb398; --warning: #ffc1a9;
+    --depth-buy: #265347; --depth-sell: #5e3c31; --drawing-fill: #25463f; --drawing-dot: #ffd08a;
+  }
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; color: var(--ink); background: var(--page); font: 15px/1.5 system-ui, sans-serif; }
+header { background: var(--masthead); color: var(--masthead-ink); }
+.masthead, main { max-width: 1260px; margin: auto; padding-inline: 32px; }
+.masthead { min-height: 76px; display: flex; align-items: center; gap: 12px; padding-block: 10px; }
+.masthead svg { flex: none; color: var(--mark); }
+.masthead strong { font-size: 23px; letter-spacing: -1px; }
+.masthead small { margin-left: auto; color: var(--masthead-muted); font-size: 14px; }
+main { padding-block: 36px; }
+h1, h2, h3, p { margin: 0; }
+h1 { font-size: clamp(26px, 4vw, 36px); letter-spacing: -1.4px; font-weight: 630; }
+h2 { font-size: 20px; letter-spacing: -.5px; }
+h3 { font-size: 15px; margin: 20px 0 8px; }
+p, small, label { color: var(--muted); }
+.intro, .line { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.demo-control { max-width: 24rem; }
+section { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 24px; min-width: 0; }
+.grid { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: 20px; margin-top: 20px; }
+.wallet-panel { container: wallet / inline-size; }
+form { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 12px; margin-top: 20px; }
+label { display: block; margin-bottom: 4px; font-weight: 600; }
+button, input, select {
+  border: 1px solid var(--control); background: var(--surface); color: var(--ink);
+  border-radius: 8px; min-height: 44px; padding: 10px 12px; font: inherit; min-width: 0;
+}
+input, select { width: 100%; }
+input { font: 14px/1.6 ui-monospace, monospace; }
+input::placeholder { color: var(--muted); opacity: 1; }
+button, select { cursor: pointer; }
+button { font-weight: 600; }
+button:enabled:hover, select:enabled:hover { background: var(--hover); border-color: var(--sea); }
+button:enabled:active, select:enabled:active { background: var(--pressed); border-color: var(--sea); }
+button.primary { background: var(--action); border-color: var(--action); color: var(--on-action); }
+button.primary:enabled:hover { background: var(--action-hover); border-color: var(--action-hover); }
+button.primary:enabled:active { background: var(--action-pressed); border-color: var(--action-pressed); }
+button:disabled, select:disabled { background: var(--subtle); color: var(--muted); cursor: not-allowed; }
+:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+.empty { text-align: center; padding: 68px 10px 82px; }
+.empty svg { width: min(100%, 160px); height: auto; color: var(--drawing); }
+.empty h3 { font-size: 17px; }
+.empty p { max-width: 350px; margin: auto; }
+.tag { font-size: 13px; font-weight: 600; color: var(--sea); background: var(--tag); padding: 2px 9px; border-radius: 5px; }
+.metrics { display: flex; flex-wrap: wrap; gap: 12px; margin: 20px 0 12px; }
+.metric { flex: 1 1 min-content; min-width: 0; overflow-wrap: anywhere; }
+.metric strong { display: block; font-size: clamp(18px, 2.2vw, 23px); font-weight: 600; font-variant-numeric: tabular-nums; }
+.principal { flex-basis: 100%; padding: 10px 12px; border-radius: 8px; background: var(--subtle); }
+.principal strong { font-size: min(clamp(25px, 4vw, 36px), 8.5cqi); letter-spacing: -.7px; }
+.metric .warn { display: block; font-weight: 600; }
+table { width: 100%; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; text-align: right; }
+td, th { padding: 8px 6px; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+td:first-child, th:first-child { text-align: left; }
+th { color: var(--muted); font-weight: 600; }
+.cell-label { display: none; }
+.scroll { max-width: 100%; max-height: 350px; overflow: auto; }
+.notes { font-size: 13px; overflow-wrap: anywhere; }
+.notes:not(:empty) { margin-top: 8px; }
+.warn { color: var(--warning); }
+#warnings { padding-inline-start: 18px; margin-bottom: 0; }
+#warnings:empty { margin: 0; }
+#warnings li + li { margin-top: 3px; }
+.plot { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: stretch; gap: 8px; margin-top: 8px; }
+.axis { display: flex; flex-direction: column; justify-content: space-between; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.metric strong, .number, .axis { white-space: nowrap; }
+#chart { width: 100%; height: 8rem; display: block; }
+.book { display: flex; flex-wrap: wrap; gap: 16px; }
+.book > div { flex: 1 1 min-content; min-width: 0; }
+.bid { color: var(--up); }
+.ask { color: var(--down); }
+#quote:empty { margin: 0; }
+.market-field { grid-column: 1 / -1; min-width: 0; }
+#selectedMarket { overflow-wrap: anywhere; }
+footer { margin: 24px auto; font-size: 13px; color: var(--muted); }
+@container wallet (max-width: 34rem) {
+  .data-table, .data-table tbody { display: block; }
+  .data-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .data-table tbody tr { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 16px; padding: 8px 0; border-bottom: 1px solid var(--line); }
+  .data-table td { display: block; text-align: left; padding: 0; border: 0; }
+  .cell-label { display: block; color: var(--muted); }
+}
+@container wallet (max-width: 22rem) {
+  .data-table tbody tr { grid-template-columns: minmax(0, 1fr); }
+  .data-table td { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 12px; }
+}
+@media (max-width: 840px) {
+  .grid { grid-template-columns: minmax(0, 1fr); }
+  main, .masthead { padding-inline: 16px; }
+  section { padding: 18px; }
+  .empty { padding: 28px 6px; }
+}
+@media (max-width: 400px) {
+  #search { grid-template-columns: minmax(0, 1fr); }
+  #search button { justify-self: start; }
+  .book { gap: 10px; }
+}
+</style>
+</head>
+<body>
+<header><div class="masthead">
+  <svg viewBox="0 0 40 40" width="36" height="36" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="3" d="M4 29V12L20 4l16 8v16l-16 8zM4 12l16 9 16-9M20 21v15"/><circle fill="currentColor" cx="20" cy="12" r="3"/></svg>
+  <strong>Polywitness</strong><small>Local · Read only</small>
+</div></header>
+<main>
+  <div class="intro">
+    <div><h1>Market observatory</h1><p>Inspect wallet returns and the order book behind each market.</p></div>
+    <div class="demo-control">
+      <button id="demo" type="button" aria-describedby="demoMessage">Load demo</button>
+      <p class="notes" id="demoMessage" role="status"></p>
+    </div>
+  </div>
+  <div id="walletControls">
+    <form id="search">
+      <div><label for="wallet">Public wallet address</label><input id="wallet" autocomplete="off" spellcheck="false" aria-describedby="walletMessage" required></div>
+      <button class="primary" type="submit">Inspect wallet</button>
+    </form>
+    <p class="notes" id="walletMessage" role="status"></p>
+  </div>
+  <div class="grid">
+    <section class="wallet-panel">
+      <div class="line"><h2>Wallet forensics</h2><span class="tag" id="walletState">Ready</span></div>
+      <div class="empty" id="emptyWallet">
+        <svg viewBox="0 0 160 85" width="160" height="85" aria-hidden="true"><path fill="var(--drawing-fill)" d="M8 76V56l31-12 19 7 28-27 29 10 37-22v64z"/><path fill="none" stroke="currentColor" stroke-width="2" d="M8 56l31-12 19 7 28-27 29 10 37-22"/><circle cx="86" cy="24" r="4" fill="var(--drawing-dot)"/></svg>
+        <h3>Start with a wallet</h3><p>Enter a public address above or load synthetic activity to compare cash flow and open inventory.</p>
+      </div>
+      <div id="audit" hidden>
+        <div class="metrics" id="numbers"></div>
+        <p id="warning" class="warn notes"></p>
+        <ul id="warnings" class="warn notes" aria-label="Audit warnings"></ul>
+        <div id="detail">
+          <h3>Cumulative trade cash flow · USDC</h3>
+          <p class="notes" id="chartSummary"></p>
+          <div id="plot" class="plot" hidden>
+            <div class="axis" aria-hidden="true"><span id="chartHigh"></span><span id="chartMid"></span><span id="chartLow"></span></div>
+            <svg id="chart" viewBox="0 0 480 128" width="480" height="128" preserveAspectRatio="none" role="img" aria-label="Cumulative trade cash flow">
+              <path d="M1 6H479M1 64H479M1 122H479" stroke="var(--line)"/>
+              <polyline id="line" fill="none" stroke="var(--chart)" stroke-width="2.5" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>
+            </svg>
+          </div>
+          <h3>Fee-visible fills</h3><div id="fees"></div>
+          <h3 id="ledgerTitle">Activity ledger</h3><p class="notes" id="ledgerNote"></p>
+          <div class="scroll" id="ledger" role="region" aria-labelledby="ledgerTitle" tabindex="0"></div>
+        </div>
+      </div>
+    </section>
+    <section>
+      <div class="line"><h2>Market tape</h2><span id="health" class="tag">Loading</span></div>
+      <div id="emptyTape" class="empty">
+        <svg viewBox="0 0 160 85" width="160" height="85" aria-hidden="true"><path fill="var(--depth-buy)" d="M4 12h40v16h16v20h15v28H4z"/><path fill="var(--depth-sell)" d="M85 76V51h18V34h14V17h39v59z"/><path d="M4 12h40v16h16v20h15v28M85 76V51h18V34h14V17h39" fill="none" stroke="currentColor" stroke-width="2"/></svg>
+        <h3 id="tapeTitle">Checking for a tape…</h3><p id="tapeDetail"></p>
+      </div>
+      <div id="inspector" hidden>
+        <form id="lookup">
+          <div class="market-field">
+            <label for="assets">Market and outcome</label><select id="assets"></select>
+            <p class="notes" id="selectedMarket" aria-hidden="true"></p>
+          </div>
+          <div>
+            <label for="time">Receive time (UTC)</label>
+            <input id="time" type="text" inputmode="numeric" autocomplete="off" placeholder="Latest" aria-describedby="timeHelp tapeMessage">
+          </div>
+          <button type="submit" aria-describedby="tapeMessage">View</button>
+        </form>
+      </div>
+      <p class="notes" id="tapeMessage" role="status"></p>
+      <p class="notes" id="timeHelp" hidden>Enter Unix milliseconds or leave blank for the latest book.</p>
+      <p class="notes" id="range"></p>
+      <p class="notes" id="stamp"></p>
+      <h3 id="quote"></h3>
+      <div class="book"><div class="bid" id="bids"></div><div class="ask" id="asks"></div></div>
+    </section>
+  </div>
+  <footer>Cash floor assigns no value to open shares. Venue marks exclude unpriced positions. All amounts are in USDC.</footer>
+</main>
+<script>
+'use strict';
+const el = id => document.getElementById(id);
+const text = (id, value) => { el(id).textContent = value; };
+const node = (tag, value) => {
+  const n = document.createElement(tag);
+  n.textContent = value;
+  return n;
+};
+function numberNode(value) {
+  const n = node('span', value);
+  n.className = 'number';
+  return n;
+}
+const unavailable = 'Not available';
+const amount = new Intl.NumberFormat('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 4});
+const tickAmount = new Intl.NumberFormat('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2});
+const count = new Intl.NumberFormat('en-US');
+const maxReceiveTime = Date.UTC(3001, 0, 1) - 1;
+const lookup = (labels, code, fallback) => Object.hasOwn(labels, code) ? labels[code] : fallback;
+
+// Plain decimal text only, as the server reads amounts: no hex, no padding.
+const decimalText = /^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$/;
+
+function num(value, formatter = amount) {
+  if (typeof value !== 'number' && (typeof value !== 'string' || !decimalText.test(value))) return unavailable;
+  const n = Number(value);
+  return Number.isFinite(n) ? formatter.format(n) : unavailable;
+}
+
+const pct = value => Number.isFinite(value) ? (100 * value).toFixed(1) + '%' : unavailable;
+
+function utc(ms) {
+  if (!Number.isSafeInteger(ms) || ms < 0 || ms > maxReceiveTime) return '';
+  return new Date(ms).toISOString().replace('T', ' ').slice(0, -1);
+}
+
+async function get(path, params = {}, headers = {}) {
+  const query = new URLSearchParams(params);
+  if (sample && path !== 'mode') query.set('demo', '1');
+  let response;
+  try {
+    response = await fetch('/api/' + path + '?' + query, {headers, cache: 'no-store'});
+  } catch {
+    throw Object.assign(new Error('The dashboard server could not be reached.'), {reason: 'dashboard_unreachable'});
+  }
+  let data;
+  try {
+    data = await response.json();
+  } catch {
+    if (response.ok) {
+      throw Object.assign(new Error('The dashboard returned an unreadable reply.'), {reason: 'invalid_response'});
+    }
+  }
+  if (!response.ok) {
+    const message = typeof data?.error === 'string' ? data.error : 'The dashboard could not complete the request.';
+    throw Object.assign(new Error(message), {status: response.status, reason: data?.reason});
+  }
+  return data;
+}
+
+function table(id, headers, rows, empty, {reflow = false, numericFrom = 0} = {}) {
+  if (!rows.length) {
+    el(id).replaceChildren(node('p', empty));
+    return;
+  }
+  const t = document.createElement('table');
+  const head = document.createElement('thead');
+  const body = document.createElement('tbody');
+  const header = document.createElement('tr');
+  if (reflow) {
+    t.className = 'data-table';
+    t.setAttribute('role', 'table');
+    head.setAttribute('role', 'rowgroup');
+    body.setAttribute('role', 'rowgroup');
+    header.setAttribute('role', 'row');
+  }
+  for (const label of headers) {
+    const th = node('th', label);
+    th.setAttribute('scope', 'col');
+    if (reflow) th.setAttribute('role', 'columnheader');
+    header.append(th);
+  }
+  head.append(header);
+  for (const row of rows) {
+    const tr = document.createElement('tr');
+    if (reflow) tr.setAttribute('role', 'row');
+    row.forEach((value, i) => {
+      const td = document.createElement('td');
+      if (reflow) {
+        td.setAttribute('role', 'cell');
+        const label = node('span', headers[i]);
+        label.className = 'cell-label';
+        label.setAttribute('aria-hidden', 'true');
+        td.append(label);
+      }
+      td.append(i < numericFrom ? node('span', value) : numberNode(value));
+      tr.append(td);
+    });
+    body.append(tr);
+  }
+  t.append(head, body);
+  el(id).replaceChildren(t);
+}
+
+const walletSources = {
+  activity: 'Wallet activity', trades: 'Trade history', positions: 'Open positions',
+  closed_positions: 'Closed positions', markets: 'Market data', events: 'Conversion events',
+  combo_activity: 'Combo activity', combo_positions: 'Combo positions',
+  default_fee_rate: 'Default fee rate', price: 'Fill prices', claimed_pnl: 'Claimed profit or loss'
+};
+const walletReasons = {
+  unreadable_file: ['Wallet files', 'The saved file could not be read'],
+  partial_walk: ['Wallet snapshot', 'Collection is incomplete'],
+  legacy_receipt: ['Wallet snapshot', 'Collect again to update this older snapshot'],
+  generation_changed: ['Wallet snapshot', 'The saved files changed during verification'],
+  stored_history_mismatch: ['Wallet history', 'The saved rows differ from the collection receipt'],
+  snapshot_in_progress: ['Wallet snapshot', 'Collection is still in progress'],
+  recovery_pending: ['Wallet snapshot', 'Recovery is still in progress'],
+  recovery_failed: ['Wallet snapshot', 'Recovery could not finish'],
+  cursor_refused: ['Wallet history', 'The venue refused to continue from the saved page'],
+  history_shifted: ['Wallet history', 'The rows changed during collection'],
+  all_rows_excluded: ['Wallet history', 'None of the rows could be included'],
+  snapshot_shifted: ['Wallet snapshot', 'The rows changed during collection'],
+  invalid_snapshot_row: ['Wallet snapshot', 'A row was invalid'],
+  row_wallet_unknown: ['Wallet history', 'A row could not be linked to this wallet'],
+  snapshot_page_limit: ['Wallet snapshot', 'Collection hit the page limit'],
+  event_limit: ['Conversion events', 'Collection hit the event limit'],
+  invalid_value: ['Wallet activity', 'A value was invalid'],
+  malformed_activity: ['Wallet activity', 'A row could not be read'],
+  overflow: ['Wallet amounts', 'An amount was outside the supported range'],
+  unsupported_conversion: ['Conversions', 'A conversion could not be included'],
+  conversion_unverified: ['Conversions', 'A conversion failed the share and cash checks'],
+  unsupported_activity_type: ['Wallet activity', 'An activity type could not be included'],
+  invalid_or_unsupported_row: ['Wallet activity', 'A row could not be included'],
+  redeem_price_conflict: ['Redemptions', 'The recorded price disagrees with the cash paid per share'],
+  unplaced_redeem: ['Redemptions', 'Some redeemed shares could not be matched'],
+  missing_legs: ['Outcome inventory', 'A split or merge was missing outcomes'],
+  unmatched_shares: ['Outcome inventory', 'Some shares removed could not be matched'],
+  net_disagreement: ['Wallet totals', 'Cash and share calculations disagree'],
+  combo_excluded: ['Combo markets', 'Some combo activity was excluded from the totals'],
+  uncertified_combo_feeds: ['Combo markets', 'The saved combo data could not be verified'],
+  claim_difference: ['Wallet totals', 'The marked estimate differs from the claimed result']
+};
+
+function showWarnings(data) {
+  const a = data.audit;
+  const markNotice = a?.unpriced?.count ? 'Unpriced shares excluded.' :
+    a?.mark_incomplete ? 'Marked estimate incomplete.' : '';
+  text('warning', [data.hint, a?.totals_scope, markNotice].filter(Boolean).join(' '));
+  const grouped = new Map();
+  for (const warning of a?.reasons || []) {
+    const [subject, description] = lookup(walletReasons, warning.reason, ['Wallet audit', 'The audit flagged a problem']);
+    const source = lookup(walletSources, warning.endpoint || warning.source || warning.field, subject);
+    const label = source + ': ' + description;
+    grouped.set(label, (grouped.get(label) || 0) + 1);
+  }
+  el('warnings').replaceChildren(...[...grouped].map(([label, times]) =>
+    node('li', label + (times > 1 ? ' (' + count.format(times) + ')' : '') + '.')));
+}
+
+function showCashFlow(flow) {
+  const points = flow?.points || [];
+  const latest = points.at(-1);
+  const skipped = flow?.skipped || 0;
+  const ready = latest?.[0] > 0;
+  el('plot').hidden = !ready;
+  if (!ready) {
+    text('chartSummary', skipped ? 'No saved trades had a usable side and cash amount.' : 'No trades in the saved activity.');
+    return;
+  }
+  const values = points.map(([, value]) => value);
+  let low = Math.min(...values);
+  let high = Math.max(...values);
+  if (high === low) {
+    low -= 1;
+    high += 1;
+  }
+  text('chartHigh', num(high, tickAmount));
+  text('chartMid', num((high + low) / 2, tickAmount));
+  text('chartLow', num(low, tickAmount));
+  const omitted = skipped ? ' ' + count.format(skipped) + (skipped === 1 ?
+    ' trade with missing or invalid cash data was omitted.' : ' trades with missing or invalid cash data were omitted.') : '';
+  el('chartSummary').replaceChildren('Latest ', numberNode(num(latest[1])), ' USDC.' + omitted);
+  el('chart').setAttribute('aria-label', 'Cumulative trade cash flow, ' + num(Math.min(...values)) +
+    ' to ' + num(Math.max(...values)) + ' USDC');
+  el('line').setAttribute('points', points.map(([i, value]) => [
+    4 + 472 * i / latest[0], 122 - 116 * (value - low) / (high - low)
+  ].join(',')).join(' '));
+}
+
+function showWallet(data) {
+  const a = data.audit;
+  const stats = data.summary?.stats;
+  el('emptyWallet').hidden = true;
+  el('audit').hidden = false;
+  el('detail').hidden = !a;
+  text('walletState', sample ? 'Synthetic' : a ? 'Local audit' : 'Public summary');
+  const pnl = stats?.all_time_pnl;
+  const positionPnl = typeof pnl === 'object' ? pnl?.position_pnl : pnl;
+  const fields = a ? [
+    ['Marked net', a.mark_to_market_net], ['Cash floor', a.floor_net],
+    ['Realized', a.realized], ['Open inventory', a.mark_value]
+  ] : [['Venue position PnL', positionPnl], ['Portfolio', stats?.portfolio_value]];
+  const incomplete = a && (a.complete === false || a.mark_incomplete || a.unpriced?.count);
+  el('numbers').replaceChildren(...fields.map(([name, value], i) => {
+    const box = document.createElement('div');
+    box.className = i === 0 ? 'metric principal' : 'metric';
+    box.append(node('small', name), node('strong', num(value)));
+    if (i === 0 && incomplete) {
+      const note = node('small', 'Incomplete estimate');
+      note.className = 'warn';
+      box.append(note);
+    }
+    return box;
+  }));
+  showWarnings(data);
+  if (!a) return;
+
+  showCashFlow(data.cash_flow);
+  const roles = ['maker', 'taker'].map(role => {
+    const p = a.posture?.[role];
+    return [role, p?.count, pct(p?.count_share), num(p?.dollars), pct(p?.dollar_share)];
+  });
+  const fees = roles.some(([, fills]) => fills > 0) ? roles.map(([role, fills, ...numbers]) =>
+    [role, Number.isFinite(fills) ? count.format(fills) : unavailable, ...numbers]) : [];
+  table('fees', ['Role', 'Count', 'Count %', 'USDC', 'Dollar %'], fees,
+    'No fills with a visible fee classification.', {reflow: true, numericFrom: 1});
+  const rows = data.activity;
+  text('ledgerNote', data.activity_count > rows.length ?
+    'Showing newest ' + count.format(rows.length) + ' of ' + count.format(data.activity_count) + ' activity rows.' : '');
+  el('ledger').tabIndex = rows.length ? 0 : -1;
+  table('ledger', ['Date and time (UTC)', 'Action', 'Outcome', 'Shares', 'Price', 'USDC'], rows.map(r => [
+    (Number.isSafeInteger(r.timestamp) && utc(r.timestamp * 1000).slice(0, 19)) || unavailable,
+    r.side || r.type || unavailable, r.outcome || unavailable, num(r.size), num(r.price), num(r.usdc_size)
+  ]), 'No activity rows in the saved snapshot.', {reflow: true, numericFrom: 3});
+}
+
+const bookStates = {
+  ok: 'Order book', dirty: 'Book needs a fresh snapshot', stale_conn: 'Feed connection lost',
+  unsynced: 'Waiting for a book snapshot', pending: 'Waiting for depth to catch up',
+  resolved: 'Market resolved', unknown_asset: 'Outcome not found', unavailable: 'Order book unavailable'
+};
+const tapeReasons = {
+  bba_mismatch: 'Best bid or ask disagrees with the book.',
+  ts_backwards: 'A feed update arrived with an earlier timestamp.',
+  crossed: 'The best bid meets or exceeds the best ask.',
+  bad_msg: 'A feed update could not be read.',
+  resolution_unknown: 'The market result could not be confirmed.',
+  reader_backlog: 'The tape is still processing updates. Try again.',
+  reader_overflow: 'Some feed updates were lost.',
+  future: 'This receive time is later than the tape clock.',
+  aged_out: 'This time is outside the retained tape history.',
+  checkpoint_state: 'A saved book snapshot disagrees with the recording.',
+  session_mismatch: 'Feed updates did not match the recorded connection.',
+  beyond_recording: 'This time is after the last recorded update.',
+  recording_gap: 'The recording has a gap at this time.',
+  missing_file: 'No recording file covers this time.',
+  invalid_recording: 'The recording could not be read.',
+  format_version: 'This recording uses an unsupported format. Record into a new folder.',
+  recorder_deadline: 'Reading this part of the recording took too long. Try again.',
+  recorder_busy: 'The recording reader is busy. Try again.',
+  segment_moved: 'A recording file changed during the lookup. Try again.',
+  recorder_overflow: 'Some updates were dropped before they could be saved.',
+  disk_floor: 'The recorder ran out of available disk space.',
+  write_error: 'The recorder could not save some updates.',
+  restart: 'The recorder restarted during this part of the tape.'
+};
+
+function tapeError(error) {
+  if (error.reason === 'dashboard_unreachable' || error.reason === 'invalid_response') return error.message;
+  if (error.reason === 'deadline' || error.message === 'The tape server did not answer in time.') {
+    return 'The tape lookup took too long. Try again.';
+  }
+  if (Object.hasOwn(tapeReasons, error.reason)) return tapeReasons[error.reason];
+  if (Object.hasOwn(tapeReasons, error.message)) return tapeReasons[error.message];
+  if (error.message === 'The tape server did not answer.') return 'The tape server could not be reached.';
+  if (error.message === 'No tape source configured') return 'Connect a tape server, open a recording or use the demo.';
+  if (error.message === 'empty recording') return 'The recording contains no tape data.';
+  if (error.status === 503) return 'The tape is busy. Try again.';
+  if (error.status === 400) return 'The tape could not use this selection. Check the outcome and receive time.';
+  return 'The tape source could not be read. Try again.';
+}
+
+let sample = false;
+let active = false;
+let inspection = 0;
+let refreshing = null;
+let bookRequest = 0;
+let pendingBook = 0;
+let tapeLabel = '';
+let viewTime = '';
+
+function tapePlaceholder(title, detail) {
+  text('tapeTitle', title);
+  text('tapeDetail', detail);
+}
+
+function noTape() {
+  text('health', 'Idle');
+  tapePlaceholder('No tape loaded', 'Connect a tape server, open a recording or use the demo to explore historical depth.');
+}
+
+function clearBook(heading = '') {
+  text('quote', heading);
+  text('stamp', '');
+  for (const side of ['bids', 'asks']) el(side).replaceChildren();
+}
+
+function failTape(message) {
+  text('health', 'Unavailable');
+  if (el('inspector').hidden) {
+    tapePlaceholder('Tape unavailable', sample ?
+      'Load the demo again to retry.' : active ?
+        'The page retries the tape while this tab is visible.' : 'Reload the page to check for a tape source.');
+    clearBook();
+  } else {
+    clearBook('Order book unavailable');
+  }
+  text('tapeMessage', message);
+}
+
+function showBook(b) {
+  clearBook(lookup(bookStates, b.state, 'Order book unavailable'));
+  const stamp = utc(b.t);
+  text('stamp', 'Receive time: ' + (stamp ? stamp + ' UTC' : unavailable));
+  text('health', tapeLabel);
+  if (b.state !== 'ok') {
+    const reasons = new Set([b.reason, ...(b.reasons || [])].filter(Boolean));
+    text('tapeMessage', [...reasons].map(reason => lookup(tapeReasons, reason, 'Details are unavailable.')).join(' '));
+    return;
+  }
+  text('tapeMessage', '');
+  for (const side of ['bids', 'asks']) {
+    const rows = (b[side] || []).slice(0, 12).map(([price, size]) => [num(price), num(size)]);
+    table(side, [side === 'bids' ? 'Bid' : 'Ask', 'Size'], rows, 'No ' + side + ' at this time.');
+  }
+}
+
+async function book(loading) {
+  const asset = el('assets').value;
+  if (!asset) return;
+  const current = inspection;
+  const request = ++bookRequest;
+  const t = viewTime;
+  const stale = () => current !== inspection || request !== bookRequest;
+  if (t && (!/^[0-9]+$/.test(t) || Number(t) > maxReceiveTime)) {
+    clearBook('Order book unavailable');
+    text('tapeMessage', 'Enter a whole number of Unix milliseconds from 1970 through 3000, or leave the field blank.');
+    return;
+  }
+  if (loading) {
+    clearBook('Loading order book…');
+    text('tapeMessage', '');
+  }
+  pendingBook = request;
+  try {
+    const result = await get(t ? 'tape/book_at' : 'tape/book', t ? {asset, t: String(Number(t))} : {asset});
+    if (stale()) return;
+    showBook(result);
+  } catch (error) {
+    if (stale()) return;
+    failTape(tapeError(error));
+  } finally {
+    if (pendingBook === request) pendingBook = 0;
+  }
+}
+
+function showSelection() {
+  const selector = el('assets');
+  const chosen = [...selector.options].find(option => option.value === selector.value);
+  text('selectedMarket', chosen?.textContent || '');
+}
+
+function updateMarkets(assets) {
+  const selector = el('assets');
+  const old = selector.value;
+  const options = Object.entries(assets).map(([id, info]) => {
+    const title = info.title || info.slug || 'Market';
+    const outcome = info.outcome || 'Outcome ' + id;
+    const option = node('option', outcome + ' · ' + title);
+    option.value = id;
+    return option;
+  });
+  if (options.length !== selector.options.length || options.some((option, i) =>
+    option.value !== selector.options[i].value || option.textContent !== selector.options[i].textContent)) {
+    selector.replaceChildren(...options);
+    if (options.some(option => option.value === old)) selector.value = old;
+  }
+  showSelection();
+  return selector.value !== old;
+}
+
+function showRange(health) {
+  // The generated demo starts at zero. Other sources must already supply both bounds.
+  const first = sample ? 0 : health.first_ms;
+  const start = utc(first);
+  const end = utc(health.last_ms);
+  text('range', start && end && first <= health.last_ms ? 'Receive range: ' + start + ' UTC to ' + end + ' UTC' : '');
+}
+
+async function tape() {
+  const current = inspection;
+  const previous = bookRequest;
+  if (!active || refreshing === current) return;
+  refreshing = current;
+  if (el('inspector').hidden) {
+    text('health', 'Loading');
+    tapePlaceholder('Loading tape…', 'Reading the markets and outcomes.');
+  }
+  try {
+    const h = await get('tape/health');
+    if (current !== inspection) return;
+    const m = await get('tape/markets');
+    if (current !== inspection) return;
+    const changed = updateMarkets(m.assets);
+    const selector = el('assets');
+    const available = Boolean(selector.value);
+    el('emptyTape').hidden = available;
+    el('inspector').hidden = !available;
+    el('timeHelp').hidden = !available;
+    if (!available) {
+      ++bookRequest;
+      clearBook();
+      text('range', '');
+      text('tapeMessage', '');
+      text('health', 'No outcomes');
+      tapePlaceholder('No outcomes available', 'The tape source is reachable and has no outcomes to show.');
+      return;
+    }
+    showRange(h);
+    const source = sample ? 'Demo tape' : h.source === 'recording' ? 'Recording' : 'Live tape';
+    const size = selector.options.length;
+    tapeLabel = source + ' · ' + count.format(size) + (size === 1 ? ' outcome' : ' outcomes');
+    if (changed || (!pendingBook && previous === bookRequest)) await book(changed);
+  } catch (error) {
+    if (current !== inspection || previous !== bookRequest) return;
+    text('range', '');
+    failTape(tapeError(error));
+  } finally {
+    if (refreshing === current) refreshing = null;
+  }
+}
+
+async function inspect(current, demo, address) {
+  const headers = demo ? {} : {'X-Wallet': address};
+  const message = demo ? 'demoMessage' : 'walletMessage';
+  el('audit').hidden = true;
+  el('emptyWallet').hidden = true;
+  text('walletState', 'Reading');
+  text(message, demo ? 'Reading the demo wallet…' : 'Reading public data…');
+  try {
+    while (current === inspection) {
+      const data = await get('wallet', {}, headers);
+      if (current !== inspection) return;
+      if (data.status !== 'computing') {
+        showWallet(data);
+        text(message, demo ? 'Synthetic snapshot loaded.' : '');
+        return;
+      }
+      if (el('walletState').textContent !== 'Computing') {
+        text('walletState', 'Computing');
+        text(message, 'Still computing the wallet audit. This page will update automatically.');
+      }
+      await new Promise(resolve => setTimeout(resolve, 1000));
+    }
+  } catch (error) {
+    if (current !== inspection) return;
+    text('walletState', 'Unavailable');
+    text(message, error.message);
+    el('emptyWallet').hidden = false;
+  }
+}
+
+function beginInspection(demo) {
+  if (sample || demo) el('time').value = viewTime = '';
+  sample = demo;
+  active = demo;
+  pendingBook = 0;
+  el('assets').replaceChildren();
+  el('inspector').hidden = true;
+  el('emptyTape').hidden = false;
+  el('timeHelp').hidden = true;
+  clearBook();
+  text('range', '');
+  text('demoMessage', '');
+  text('walletMessage', '');
+  text('tapeMessage', '');
+  return ++inspection;
+}
+
+async function connectTape(current) {
+  text('health', 'Loading');
+  tapePlaceholder('Checking for a tape…', '');
+  try {
+    const mode = await get('mode');
+    if (current !== inspection) return;
+    active = mode.tape;
+    if (active) await tape();
+    else noTape();
+  } catch (error) {
+    if (current === inspection) failTape(tapeError(error));
+  }
+}
+
+el('demo').onclick = async () => {
+  const current = beginInspection(true);
+  await Promise.all([inspect(current, true), tape()]);
+};
+el('search').onsubmit = async event => {
+  event.preventDefault();
+  const current = beginInspection(false);
+  const address = el('wallet').value.trim();
+  await Promise.all([inspect(current, false, address), connectTape(current)]);
+};
+el('lookup').onsubmit = event => {
+  event.preventDefault();
+  viewTime = el('time').value.trim();
+  return book(true);
+};
+el('assets').onchange = () => {
+  showSelection();
+  return book(true);
+};
+get('mode').then(mode => {
+  if (inspection) return;
+  if (mode.demo) {
+    el('walletControls').hidden = true;
+    el('demo').onclick();
+  } else if (mode.tape) {
+    active = true;
+    tape();
+  } else noTape();
+}).catch(error => {
+  if (!inspection) failTape(tapeError(error));
+});
+setInterval(() => {
+  if (!sample && !document.hidden) return tape();
+}, 5000);
+</script>
+</body></html>

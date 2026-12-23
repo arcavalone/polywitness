@@ -1,0 +1,151 @@
+# Changelog
+
+## 0.1.0 (first public release)
+
+Polywitness records public Polymarket order books for live lookup and replay. It collects public wallet activity and reconciles saved snapshots offline. The command line, local dashboard and stdio MCP server let you query the data and inspect the results.
+
+### Replay index
+
+- Automatic indexing covers complete batches in the current hour and builds the final index after writes for that hour have drained. A separate low-priority process handles one hour at a time. Set `replay_index_mode` to `manual` for explicit builds or `off` for ordinary replay. Recorder health reports the latest build and counts of built, skipped and evicted hours.
+- The recorder and readers share a default cache per recording under the product home. A configured cache takes precedence. Automatic builds evict the oldest identifiable index files to stay within 512 MiB and skip the build if the free-space reserve would be crossed. Explicit builds decline at either limit.
+- `polywitness tape index mode` reports the configured mode and cache. Build and verify accept `--recording` and an optional `--cache` override. Build and remove accept repeated UTC `--hour` selections. Build skips report a plain reason, including for damaged JSON, and exit with status 2 after processing the other eligible hours.
+- Fresh readers can use a growing hour’s loss evidence. Requests before its first checkpoint continue the preceding book across live and final publication.
+- On restart, recording starts at once and replay reuses the current hour's published prefix.
+- A recorder at its default limit of 96 outcomes stayed indexed for the whole hour in the load tests. An index records which bytes it was built from, and a build waits for a busy cache instead of skipping the hour.
+- A malformed tail reports its recording error without a second scan. Rollover reports a failed live builder even when the final build succeeds. Builders refuse a cache with another recording’s publications.
+- Lookups verify the recording bytes and fall back within the original two-second default deadline. The journal format and replay answers are unchanged.
+
+### Problems found in review and fixed before release
+
+- The source distribution now includes the full offline test suite and the files it checks.
+
+#### Dashboard
+
+- Wallet and tape messages now appear next to their controls. Tape failures clear old depth, and choosing a different outcome loads its book. Loading, empty and unavailable states explain what happened in plain language.
+- Wallet audits highlight marked net and flag incomplete estimates. The cash-flow chart shows values from the full saved activity, and the UTC ledger reports when it is limited to the newest 200 rows. Wallet warnings identify the affected data.
+- Receive times display in UTC, with a range when both bounds are known. The dashboard follows the system theme, labels its controls and reflows market names and large amounts on narrow screens.
+
+#### Collecting wallet history
+
+- Rows added or replaced while the venue was paging could leave a hole in the saved history while the receipt still looked complete. Earlier refreshes could also miss changes between the newest and oldest pages.
+- A busy second could make a valid history look shifted when the venue reordered its rows. If a fill was replaced or dropped across a page boundary, matching the last row alone could miss it.
+- An empty follow-up page could make an unfinished activity, trade or position walk appear complete.
+- A cursor repeated across requests could keep collection looping. The confirming read could also stop before finding the wallet's rows when the venue capped the page size or returned many rows for linked wallets.
+- When a saved cursor expired, restarting at the last second could skip the boundary or count excluded wallet rows twice. A changed draft could also be accepted during that restart.
+- A first collection that failed its history check could leave the rejected rows in the saved history and totals. Stopping a collection could lose progress, including after a replacement had been checked. If a replacement changed before promotion, it could displace the last usable history.
+- An older receipt could look current after the collection rules changed. A malformed walk number could also pass the format check.
+- Two collectors could write to the same wallet folder at once and interfere with each other's progress.
+- An edit or a concurrent refresh could leave a receipt certifying different bytes from the ones used to calculate the totals. The dashboard could display rows from a different generation than the one it had verified.
+- Missing or unreadable files could look like an empty wallet or an ordinary older receipt. Partial totals could omit the coverage warning or appear to have a complete generation identifier.
+- A damaged wallet folder could make a new collection fail with an unhandled error or stay incomplete. A completed repair could still look unfinished if draft cleanup failed.
+- A missing market reply could make a cached price look current. Restarting a history could also discard a usable saved estimate before the new walk was ready.
+- After a history restarted or market collection recovered, position quotes could still belong to the prior refresh. A small history page budget could also leave quote collection unfinished after both histories completed.
+- Open or closed positions could repeat across pages and distort the holdings, especially when one copy lacked an asset identifier. A position that moved during collection could leave the older price in the snapshot.
+- If open positions hit their collection ceiling and the closed position request then failed, the open snapshot could lose its ceiling warning.
+
+#### Tape replay and recording
+
+- The recorder preserves and trims an incomplete live gzip tail, including a torn member followed by zero-filled bytes, under a single-recorder folder lock. Saved suffixes and an interrupted repair's gap survive a restart. A `write_error` gap marks analysis incomplete.
+- Replay and index source checks include pending repair evidence. Final publication waits for the writer to drain the hour, including when startup repaired that hour.
+- An unreadable or unwritable start hour no longer prevents the recorder from writing later writable hours. It retains restart and loss evidence without appending to the damaged hour.
+- The recorder batches rows for up to half a second before writing. Recording lookups cannot see those rows until they reach disk, and an abrupt stop can lose the last half second of batched rows plus rows still queued.
+- Gap scans and append checks can now skip decoding the ordinary price rows the recorder writes, while still validating the journal and its archive digest.
+- Cold lookups now validate common price changes directly from journal bytes and avoid rebuilding depth that a checkpoint replaces.
+- Live-sized price rows can use the same bounded lookup path; longer or unusually busy recordings can still exceed the request deadline.
+- Metadata at the start of an hour could hide a restart gap when it carried no session.
+- An early stop during analysis could overwrite reports inside a recording folder, including when an older row followed a valid row in a later hour. A partial read now writes reports only outside the recording.
+- An analysis that got through no rows could replace an earlier report with an empty one. It now writes a report only if it found damage or an unsupported version.
+- Analysis could call a healthy recording damaged if the read failed because an hour was archived, appended to or in use. It now reports the change or the unreadable file instead.
+- Analysis could stop and report damage at a trade with a missing or unreadable price, or a list or object as its transaction hash. It now continues past these feed errors and includes the trade in its statistics once it has a checkpoint for the outcome.
+- After encountering damaged data, analysis no longer probes later hours outside its CPU budget. It reports the damage rather than attempting to identify versions beyond it.
+- The recorder now logs the exception behind a `write_error` gap.
+
+- Tape recordings now use journal version 2. Polywitness refuses older recordings and leaves them unchanged. Record into a new folder or move the old files aside.
+- After an abrupt stop, replay could show the old order book during the outage and the analyzer could miss the gap.
+- A tape query could return an apparently current book while a frame was still waiting to be applied. A later frame stamped in the same millisecond could also change a timestamp that a history query had already served.
+- A suspect quote could still look healthy after its grace period if the timer ran late. An agreement arriving after that period could clear the suspect state without the required recovery.
+- When a timer promoted a book to dirty, the journal could lose that transition, so the state history read from a recording left out a change the live server had recorded.
+- A burst of feed frames could fill the recorder without recording the gap when frames first began to drop. Playback could then show depth through a period the recorder had missed.
+- A market resolution could be lost when the queue was full. An unreadable overloaded frame could also make markets on other connections look uncertain.
+- Markets removed from the live watch could still be counted as active, and the recorder could continue writing checkpoints for them.
+- A long watchlist could use up its request allowance before later markets were reached. Competing rate-limit replies could also shorten an existing backoff and cause an early retry.
+- A default history window could report that it had aged out as the clock advanced during a single request. Applied trades could also be left out of the default trade results.
+- Replay could accept a checkpoint even when its saved state disagreed with the book it contained.
+- An unrelated prior hour could block a book lookup even when the requested hour contained a usable checkpoint. A retry that found a newer checkpoint could also reject a result merely because the old hour was no longer needed.
+- A disconnect written in the next hour could leave an earlier book looking healthy. A cached answer could also survive after a late outage was recorded.
+- A large following hour could make successive lookups repeat the same gap scan and run out of time.
+- An edited index or a rewritten recording with familiar file metadata could keep giving the old answer or hide a recorded gap. Replay now checks the archived bytes before trusting gap information.
+- When files changed between reads, replay could forget a gap it had already seen or report an ordinary time boundary for a conflicting recording. It could also reject a safe append as if earlier gap rows had changed.
+- A replay could report a broken recording when the recorder had only moved an hour into the archive. Moving several dependent hours or appending to the live hour during a lookup could also make it fail.
+- A sharing violation, blocked read or filesystem timeout could look like a broken recording or an expired request. A cached answer could also be discarded, forcing another scan, when the request deadline expired while it was being checked.
+- Reading the last bytes of a live write could make a lookup report a broken recording even though the next read could recover. A failure while applying an already decoded event could also be retried as if the file were still being written.
+- A fast gap search could skip over a malformed recording row and make the result look valid, and a malformed trade row could make a filtered trade query fail. The same bad row could pass one lookup and fail another depending on which ran first.
+- An oversized recording row could consume memory or start decoding after the request deadline had already passed.
+- Several lookups could each retry the same corrupt archive. The analyzer or dashboard could also give an unclear result for a recording that replay had already found invalid.
+- Simultaneous catalogue requests could scan the same recording twice and duplicate the trade list. A cold lookup that ran out of time could leave later requests repeating the scan. A slow or failing scan start could also hold other requests past their deadline.
+- A long recording could load an unbounded trade or state history into memory. Recording queries now limit those results, and the recording's health reply says when anything was dropped.
+
+#### Wallet numbers
+
+- Dashboard and MCP wallet summaries and audits now use the CLI’s JSON precision, so adding small payments no longer displays stray decimal digits.
+
+- A malformed timestamp, payout or mark could stop a wallet report from rendering. Very large amounts or arithmetic overflow could also leave nonfinite values in the totals.
+- Rounding fractional fills could hide a shortfall of one millionth of a share or leave a stray balance after all shares were sold. Rounding also affected which legs were available to redeem and whether balances at the edge of a conversion or combo tolerance passed.
+- A redemption that paid nothing could be skipped without a visible accounting entry. The shares could remain in the ledger instead of closing with a loss.
+- A payout with no outcome could be assigned to the wrong leg when several legs fit or when its cash disagreed with the available price. A partial match could also leave some payout cash or shares unexplained.
+- Deposits, withdrawals, yield, referral rewards and incoming tips had no totals of their own and were listed only as invalid or unsupported rows. The report now shows them separately from trading totals.
+- An unknown activity type or outgoing tip could leave other trades for the same condition in the totals. The excluded-cash warning could also make a missing amount look like zero.
+- Excluding a condition from the share ledger could also hide unrelated cash entries recorded against that condition, including deposits, rewards and fees.
+- A wallet total could look usable after an unsupported conversion was left out. A conversion with no condition could be grouped under a blank identifier, and a missing event record could be hard to identify in the receipt.
+- Converted activity could be left out of the reconstructed total even when the event, share movements and cash release could be checked against the saved rows. Supported conversions now enter the cash and marked totals after those checks.
+- Ordinary positions could be excluded or priced from combo data when both shared a market. A combo token without a flag could also be treated as an ordinary trade.
+- A combo payout that lacked a condition, token or transaction could be booked against an ordinary holding or counted twice. Similar payouts in the activity and combo feeds could also be mistaken for separate redemptions.
+- With a missing or unreadable combo feed, the receipt reported the incomplete feed but did not say that combo accounting had been skipped. Other combo records could be accepted despite conflicting links.
+- The unpriced share total could carry rounding error. Excluded holdings could also leave the marked estimate looking complete enough to compare with a claim.
+- A large converted event could make the reconciliation threshold too generous for unrelated ordinary holdings. Taking their balance out of the combined wallet total could also lose a small cash difference.
+- The report could show a total without explaining which converted events passed their checks, which combos were excluded, or why a realized and unrealized split was unavailable.
+- A supplied claim could appear comparable even when its time window had not been checked. Receipts now show the observed cutoffs and describe the basis and limits of the separate experimental estimate.
+- The experimental estimate could include an outcome outside a converted event or accept an ordinary holding that disagreed with the ledger. A unique position row could also be rejected solely because its current value was absent.
+- The experimental estimate could use an invalid average price as a settlement weight. It now reports when the prices required for that allocation are unavailable or unusable.
+- A claim difference alone could make a complete walk look incomplete. The receipt now flags the difference separately and keeps the difference in its reasons.
+
+#### Fee report
+
+- The receipt could show explicit fee records without showing the estimate of fees embedded in recorded fills. The estimate now has its own line outside the trading totals.
+- Rejected trades and invalid prices could be counted in the implied fee estimate. The report could also group trades excluded with an entire condition together with trades that simply lacked usable prices.
+- The fee report could use the same rate for fills from different periods, changing the reported maker and taker counts. It now uses known historical rates and leaves fills with conflicting charges unclassified.
+- Verification of large saved wallets repeatedly parsed the same market fee schedules and calculated an implied fee twice for the same fill. It now reuses that work while preserving the receipt values and processing order.
+
+#### Dashboard and command line
+
+- The dashboard now labels the venue’s position PnL and explains that it excludes rewards, rebates and yield.
+- Wallet tools and dashboard responses refuse nonfinite figures instead of returning them as successful null values. CLI receipts keep their existing formatting.
+- The dashboard distinguishes a tape server that did not answer from one that reported it was busy.
+- A deadline after an HTTP reply could still say that the tape server had not answered. The dashboard now records the reply before decoding it.
+
+- The tape server had no time limit on answering a query. It now replies with a deadline error.
+- Slow name resolution, connection setup, or trickling response bytes could leave a dashboard lookup running past the time allowed for the request. Setup, waits and reads now share that time limit, and a dashboard request no longer retries a failed venue call.
+- A failed socket setup for the first address could stop an otherwise reachable lookup. Trying other addresses now stays within the same request deadline.
+- After a dashboard request timed out, its upstream work could keep a request slot occupied and make unrelated views report busy. Repeated slow work could also tie up more background threads.
+- A wallet calculation that took longer than a dashboard request could leave the user with a timeout. The dashboard now polls for the completed calculation.
+- If a local wallet folder appeared while the public summary was loading, the dashboard could return the public summary even though a saved receipt had become available.
+- With the venue's newest-first pages, the dashboard could display older wallet activity in place of the latest trades and other events.
+- An absent value could appear as zero or an invalid number, and a nested PnL response could fail to display the reported position figure. An incomplete mark could also be labelled as if unpriced shares were always the reason.
+- An older wallet or book lookup could replace the current view after a search or demo switch. A late error could also put a newer, successful book back into an unavailable state.
+- A failed manual book lookup now clears the previous depth and receive time and marks the book unavailable.
+- The same invalid book depth could be accepted on one route and refused on another. Live queries, playback and the MCP interface now use the same bounds.
+- Setting the container flag alone could allow the dashboard or tape API to listen beyond the local machine. Non-loopback binding now also requires a Linux container marker.
+- An invalid request identifier could be accepted, and a failed tool or unencodable reply could lose the valid identifier the caller needed to match the error to its request.
+- An oversized line could consume excessive memory or keep the MCP server reading indefinitely. Oversized input now has both a line limit and a limit on how much more the server drains.
+- An otherwise valid UTC timestamp could prevent the Markdown report from rendering on Windows.
+- A source installation could fail because the metadata included both a licence expression and an incompatible licence classifier.
+
+#### Venue API changes
+
+- Wallet queries relied on older endpoints and offset pages that stopped matching the venue's API. The client now uses cursor pages and the newer summary and position responses.
+- The venue can return rows from linked wallets. The public positions preview could add them to the requested wallet's totals. Collection keeps only the requested wallet's rows.
+- A response larger than the requested page could let collection proceed. The open position preview in a summary could also accept an oversized page or a malformed pagination envelope.
+- A malformed preview amount or profile response could break a wallet summary. An unavailable leaderboard rank could also be shown as zero.
+- Conflicting market records could supply the wrong quote. A malformed market reply could also stop collection with an unhandled error.
+- A combo token or an identifier used only for conversion could trigger a market lookup that the venue could never fill, making coverage look incomplete.
+- The ordinary wallet pages lacked the separate combo records and event data needed to check those positions. The collector now saves those records and checks their scope and ordering.

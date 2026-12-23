@@ -1,0 +1,4 @@
+include CHANGELOG.md SECURITY.md CONTRIBUTING.md
+graft docs
+recursive-include tests *.py *.cjs
+include Dockerfile compose.yaml .github/workflows/ci.yml

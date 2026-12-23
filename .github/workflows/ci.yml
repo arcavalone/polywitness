@@ -1,0 +1,24 @@
+name: checks
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        python: ["3.14"]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - run: pip install -e .[dev]
+      - run: python -m unittest discover -s tests -t .
+      - run: python -m tests.redgreen
+      - run: ruff check .
+      - run: ruff format --check .
+      - run: python -m build
+      - run: python -m unittest tests.test_packaging tests.test_hygiene
