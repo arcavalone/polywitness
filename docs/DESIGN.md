@@ -5,19 +5,32 @@ order book behind a market. Energy, rhythm and motion are each 1 of 3. Plain
 surfaces and steady spacing keep attention on the data. Controls change colour
 on hover and press without animation.
 
-- **Colour.** Teal marks the main action and cash-flow line. Green and rust help
-  distinguish bids from asks, alongside their labels. The page follows the
-  system theme so it fits both bright and dim working environments.
+- **Colour.** Blue marks the desktop action and cash-flow line. Green and rust help
+  distinguish bids from asks, alongside their labels. Focus uses green on small screens.
+  The page follows the system theme until Light or Dark is chosen for this page.
 - **Layout.** The wallet and tape sit side by side when there is room to compare
-  them. On a phone they stack. Metric cards and dense rows reflow to give each
+  them. The desktop layout, called Terminal, places the tape beside the wallet, fills and ledger.
+  At 850 CSS pixels or less, the Focus layout switches between Wallet, Tape and Activity.
+  The tabs share the same data and preserve the selected time and action filter. Metric cards and dense rows reflow to give each
   amount room on one line. The full selected market name wraps under the picker.
 - **Type.** System sans-serif keeps labels legible and loads locally. Tabular
   numerals align amounts in tables and keep changing values steady. The cash-flow
-  scale shows two decimal places. Monospace helps readers compare characters in
-  wallet addresses and receive times.
+  scale shows two decimal places. Terminal uses monospace for data, including
+  wallet addresses and the receive time field.
 - **Hierarchy.** Marked net leads a local audit because it includes open shares
   with known prices and gives the broadest view of the wallet result. A notice
   beside it flags incomplete estimates. The public summary leads with venue
   position PnL, the return figure available from that source.
 - **Identity.** The cube mark identifies the tool. The stepped bid and ask
   silhouette introduces the market tape with a shape specific to its data.
+
+## Replay
+
+A recording reports the receive times of its first and last rows. The slider
+previews milliseconds locally and requests a book on commit. An arrow key moves
+it by one hundredth of the range. A known range can
+contain gaps. Only the replay response determines whether depth is available.
+When either bound is missing, use the exact millisecond field or Latest.
+The depth chart compares cumulative shares by level from the center, up to
+12 levels on each side. One-sided books still show their available rows.
+The wallet chart covers the saved snapshot and does not change with tape time.

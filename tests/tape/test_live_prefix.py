@@ -209,6 +209,7 @@ class Cuts(Base):
             def __init__(self, *args):
                 self.inner = real(*args)
                 self.calls = 0
+                self.past = b""
 
             def decompress(self, *args):
                 self.calls += 1
@@ -216,7 +217,15 @@ class Cuts(Base):
                 # a no-progress decoder before it copies the suffix repeatedly.
                 if self.calls > 1_024:
                     raise AssertionError("member scan does not end")
-                return self.inner.decompress(*args)
+                kept = len(self.inner.unused_data)
+                output = self.inner.decompress(*args)
+                self.past = self.inner.unused_data[kept:]
+                return output
+
+            @property
+            def unconsumed_tail(self):
+                # Before Python 3.14.8, input past the end was left here too.
+                return self.inner.unconsumed_tail or self.past
 
             def __getattr__(self, name):
                 return getattr(self.inner, name)

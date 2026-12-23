@@ -3,56 +3,64 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Polywitness · Market observatory</title>
+<title>Polywitness · Market terminal</title>
 <style>
 :root {
   color-scheme: light;
-  --page: #eff4f4; --surface: #ffffff; --subtle: #f5f9f8;
+  --page: #e8edf0; --surface: #ffffff; --subtle: #f5f9f8;
   --ink: #152b32; --muted: #52696e; --sea: #006c61; --line: #d9e3e3;
   --control: #738a8d; --hover: #edf7f3; --pressed: #d8ede7; --focus: #005d87;
-  --action: #006c61; --action-hover: #00584e; --action-pressed: #00443c; --on-action: #ffffff;
-  --masthead: #102c34; --masthead-ink: #ffffff; --masthead-muted: #b9d1d2;
-  --mark: #8bdbb9; --tag: #e1f4ee; --chart: #00776b; --drawing: #297870;
+  --action: #1857aa; --action-hover: #144888; --action-pressed: #113966; --on-action: #ffffff;
+  --masthead: #ffffff; --masthead-ink: #152b32; --masthead-muted: #52696e;
+  --mark: var(--action); --tag: #e1f4ee; --chart: #1857aa; --drawing: #297870;
   --up: #06705d; --down: #ae452e; --warning: #994229;
   --depth-buy: #d8ede7; --depth-sell: #f7dfcf; --drawing-fill: #ebf6f2; --drawing-dot: #eba453;
 }
-@media (prefers-color-scheme: dark) {
-  :root {
+:root[data-theme="dark"] {
     color-scheme: dark;
-    --page: #102026; --surface: #172d34; --subtle: #1e3a3f;
-    --ink: #edf6f5; --muted: #b9d1d2; --sea: #a2e5ce; --line: #3a5357;
+    --masthead: #121b26; --masthead-ink: #edf6f5; --masthead-muted: #b9d1d2;
+    --page: #090e15; --surface: #121b26; --subtle: #1c2a3a;
+    --ink: #edf6f5; --muted: #b9d1d2; --sea: #a2e5ce; --line: #344556;
     --control: #78949a; --hover: #223d44; --pressed: #2a494d; --focus: #ffd08a;
-    --action: #8bdbb9; --action-hover: #abecd2; --action-pressed: #76c9a7; --on-action: #102c34;
-    --tag: #24493f; --chart: #8bdbb9; --drawing: #8bdbb9;
+    --action: #8fbcff; --action-hover: #aed0ff; --action-pressed: #79b1ff; --on-action: #102c34;
+    --tag: #24493f; --chart: #8fbcff; --drawing: #8bdbb9;
     --up: #a2e5ce; --down: #ffb398; --warning: #ffc1a9;
     --depth-buy: #265347; --depth-sell: #5e3c31; --drawing-fill: #25463f; --drawing-dot: #ffd08a;
-  }
 }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 body { margin: 0; color: var(--ink); background: var(--page); font: 15px/1.5 system-ui, sans-serif; }
 header { background: var(--masthead); color: var(--masthead-ink); }
-.masthead, main { max-width: 1260px; margin: auto; padding-inline: 32px; }
-.masthead { min-height: 76px; display: flex; align-items: center; gap: 12px; padding-block: 10px; }
+.masthead, main { max-width: 1480px; margin: auto; padding-inline: 32px; }
+.masthead { min-height: 64px; display: flex; align-items: center; gap: 12px; padding-block: 10px; }
 .masthead svg { flex: none; color: var(--mark); }
 .masthead strong { font-size: 23px; letter-spacing: -1px; }
 .masthead small { margin-left: auto; color: var(--masthead-muted); font-size: 14px; }
-main { padding-block: 36px; }
+main { padding-block: 16px; }
 h1, h2, h3, p { margin: 0; }
-h1 { font-size: clamp(26px, 4vw, 36px); letter-spacing: -1.4px; font-weight: 630; }
+h1 { font-size: 23px; letter-spacing: -1px; font-weight: 630; }
 h2 { font-size: 20px; letter-spacing: -.5px; }
 h3 { font-size: 15px; margin: 20px 0 8px; }
 p, small, label { color: var(--muted); }
 .intro, .line { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
 .demo-control { max-width: 24rem; }
-section { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 24px; min-width: 0; }
-.grid { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: 20px; margin-top: 20px; }
+section { background: var(--surface); border: 1px solid var(--line); border-radius: 3px; padding: 16px; min-width: 0; }
+.grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); gap: 6px; margin-top: 14px; }
+.grid[data-audit="yes"] {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr) minmax(0, 1fr);
+  grid-template-areas: "tape wallet fills" "tape activity activity";
+}
+[data-audit="yes"] .wallet-panel { grid-area: wallet; }
+[data-audit="yes"] #tapePanel { grid-area: tape; }
+#fillPanel { grid-area: fills; }
+#activityPanel { grid-area: activity; }
+#activityPanel, #fillPanel { container: wallet / inline-size; }
 .wallet-panel { container: wallet / inline-size; }
 form { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 12px; margin-top: 20px; }
 label { display: block; margin-bottom: 4px; font-weight: 600; }
 button, input, select {
   border: 1px solid var(--control); background: var(--surface); color: var(--ink);
-  border-radius: 8px; min-height: 44px; padding: 10px 12px; font: inherit; min-width: 0;
+  border-radius: 4px; min-height: 44px; padding: 10px 12px; font: inherit; min-width: 0;
 }
 input, select { width: 100%; }
 input { font: 14px/1.6 ui-monospace, monospace; }
@@ -74,7 +82,7 @@ button:disabled, select:disabled { background: var(--subtle); color: var(--muted
 .metrics { display: flex; flex-wrap: wrap; gap: 12px; margin: 20px 0 12px; }
 .metric { flex: 1 1 min-content; min-width: 0; overflow-wrap: anywhere; }
 .metric strong { display: block; font-size: clamp(18px, 2.2vw, 23px); font-weight: 600; font-variant-numeric: tabular-nums; }
-.principal { flex-basis: 100%; padding: 10px 12px; border-radius: 8px; background: var(--subtle); }
+.principal { flex-basis: 100%; color: var(--action); }
 .principal strong { font-size: min(clamp(25px, 4vw, 36px), 8.5cqi); letter-spacing: -.7px; }
 .metric .warn { display: block; font-weight: 600; }
 table { width: 100%; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; text-align: right; }
@@ -92,14 +100,40 @@ th { color: var(--muted); font-weight: 600; }
 .plot { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: stretch; gap: 8px; margin-top: 8px; }
 .axis { display: flex; flex-direction: column; justify-content: space-between; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .metric strong, .number, .axis { white-space: nowrap; }
-#chart { width: 100%; height: 8rem; display: block; }
+#chart { width: 100%; height: 7rem; display: block; }
 .book { display: flex; flex-wrap: wrap; gap: 16px; }
 .book > div { flex: 1 1 min-content; min-width: 0; }
 .bid { color: var(--up); }
 .ask { color: var(--down); }
-#quote:empty { margin: 0; }
 .market-field { grid-column: 1 / -1; min-width: 0; }
 #selectedMarket { overflow-wrap: anywhere; }
+.panel-title { border-bottom: 1px solid var(--line); padding-bottom: 15px; }
+.metric small { font-size: 14px; }
+.principal small:first-child::after { content: " (USDC)"; }
+#warning:not(:empty), #tapeMessage:not(:empty) { border-left: 3px solid var(--warning); padding: 5px 10px; color: var(--warning); }
+#ledgerTitle { margin: 0; }
+.ledger-head { margin: 22px 0 8px; }
+.ledger-head label { margin: 0; font-size: 13px; }
+.ledger-head select { width: auto; margin-left: 6px; min-height: 40px; padding: 6px 8px; }
+#lookup { margin-top: 16px; }
+#lookup > div { min-width: 0; }
+#stops { display: flex; gap: 6px; flex-wrap: wrap; }
+#stops button { flex: auto; font-size: 13px; padding: 6px 8px; min-height: 40px; }
+#stops [aria-pressed="true"] { color: var(--sea); border-color: var(--sea); background: var(--tag); }
+#quote { margin-top: 18px; }
+#quote:empty { margin: 0; }
+#depth { padding: 14px 0 6px; border-block: 1px solid var(--line); margin-bottom: 8px; }
+.quotes { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; }
+.quotes strong { display: block; font-size: 20px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.quotes > div { min-width: 0; }
+.quotes div:nth-child(2) { text-align: center; }
+.quotes div:last-child { text-align: right; }
+#curve { display: block; width: 100%; height: 112px; margin-top: 10px; }
+#curve path { stroke-width: 2; vector-effect: non-scaling-stroke; }
+#curve .bid { fill: var(--depth-buy); stroke: var(--up); }
+#curve .ask { fill: var(--depth-sell); stroke: var(--down); }
+#stamp, #range { font-variant-numeric: tabular-nums; }
+#cashFill { fill: var(--chart); opacity: .09; }
 footer { margin: 24px auto; font-size: 13px; color: var(--muted); }
 @container wallet (max-width: 34rem) {
   .data-table, .data-table tbody { display: block; }
@@ -112,8 +146,86 @@ footer { margin: 24px auto; font-size: 13px; color: var(--muted); }
   .data-table tbody tr { grid-template-columns: minmax(0, 1fr); }
   .data-table td { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 12px; }
 }
-@media (max-width: 840px) {
-  .grid { grid-template-columns: minmax(0, 1fr); }
+header { border-bottom: 1px solid var(--line); }
+.switch { display: flex; gap: 3px; }
+.switch button { padding: 6px 12px; }
+.switch button[aria-pressed="true"] { color: var(--on-action); background: var(--action); border-color: var(--action); }
+#panels, .dial { display: none; }
+#position { font: 13px ui-monospace, monospace; overflow-wrap: anywhere; }
+#scrub { padding: 0; margin: 0; display: block; cursor: pointer; accent-color: var(--action); }
+#stops button { padding-inline: 5px; }
+#ledgerTitle { font-size: 18px; }
+#fees, #ledger, .metrics, .book, .plot { overflow: auto; }
+#fees { margin-top: 12px; }
+#fees .data-table tbody td:first-child { font-weight: 600; }
+#volumeLabel { margin-top: 8px; }
+.book td:last-child { position: relative; }
+.book td:last-child::before {
+  content: ""; position: absolute; inset: 3px 0 3px auto; width: var(--size, 0);
+  background: currentColor; opacity: .12;
+}
+.bar { margin-top: 18px; height: 20px; background: var(--line); }
+.bar span { display: block; height: 100%; background: var(--action); }
+#search { margin-top: 6px; }
+#demoMessage:empty { display: none; }
+.demo-control { display: flex; gap: 8px; align-items: center; flex-direction: row-reverse; }
+#demoMessage { margin-top: 0; }
+.notes, .metric small, th, .cell-label { font-family: system-ui, sans-serif; }
+@media (min-width: 851px) {
+  .grid, h1 { font-family: Consolas, ui-monospace, monospace; }
+  h2, h3, label, button, select, .tag { font-family: system-ui, sans-serif; }
+  .grid[data-audit="yes"] { grid-template-rows: min-content 1fr; }
+  .book { flex-direction: column; gap: 8px; }
+  .book td, .book th { padding-block: 4px; }
+  #lookup { gap: 6px; margin-top: 10px; }
+  #quote { margin: 10px 0 4px; }
+  #depth { padding-block: 8px; }
+  #scrub { min-height: 30px; }
+  #activityPanel .ledger-head { margin-top: 0; }
+  .book > div { flex: auto; }
+  .metric strong { font-size: 18px; }
+  .principal strong { font-size: min(34px, 8cqi); }
+  .metrics { margin: 10px 0; }
+  #curve { height: 94px; }
+}
+@media (min-width: 851px) and (max-width: 1120px) {
+  .grid[data-audit="yes"] {
+    grid-template-rows: auto 1fr auto;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-areas: "tape wallet" "tape fills" "activity activity";
+  }
+}
+@media (max-width: 850px) {
+  :root { --page: #f2f4ed; --ink: #182b20; --action: #345b34; --chart: #345b34; }
+  :root[data-theme="dark"] { --page: #101a15; --surface: #1b2b21; --ink: #ecf6f5; --action: #bcdf88; --chart: #bcdf88; }
+  .grid, .grid[data-audit="yes"] { display: flex; flex-direction: column; gap: 14px; }
+  .grid:not([data-panel="tape"]) #tapePanel,
+  .grid:not([data-panel="wallet"]) .wallet-panel,
+  .grid:not([data-panel="activity"]) #activityPanel,
+  .grid[data-panel="tape"] #fillPanel { display: none; }
+  #activityPanel { order: -1; }
+  #panels { display: flex; margin-top: 14px; }
+  #panels button { flex: 1; }
+  section { border-radius: 22px; }
+  .masthead { flex-wrap: wrap; gap: 8px; }
+  .masthead small { order: 1; width: 100%; }
+  .masthead strong { font-size: 18px; }
+  .masthead svg { width: 24px; }
+  .masthead .switch { margin-left: auto; }
+  .switch button { border-radius: 10px; padding-inline: 8px; }
+  .principal strong { font-size: min(48px, 12cqi); }
+  #chart { height: 164px; }
+  .dial { display: grid; margin: 14px auto; width: min(200px, 100%); }
+  .dial > * { grid-area: 1 / 1; }
+  .dial svg { transform: rotate(-90deg); }
+  .dial circle { stroke: var(--line); stroke-width: 10; fill: none; }
+  #ring { stroke: var(--action); }
+  .dial div { display: grid; place-content: center; text-align: center; }
+  #share { font-size: 29px; }
+  .bar, #volumeLabel { display: none; }
+  .demo-control { max-width: 100%; }
+  #demo { flex-shrink: 0; }
+
   main, .masthead { padding-inline: 16px; }
   section { padding: 18px; }
   .empty { padding: 28px 6px; }
@@ -129,10 +241,13 @@ footer { margin: 24px auto; font-size: 13px; color: var(--muted); }
 <header><div class="masthead">
   <svg viewBox="0 0 40 40" width="36" height="36" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="3" d="M4 29V12L20 4l16 8v16l-16 8zM4 12l16 9 16-9M20 21v15"/><circle fill="currentColor" cx="20" cy="12" r="3"/></svg>
   <strong>Polywitness</strong><small>Local · Read only</small>
+  <div class="switch" role="group" aria-label="Appearance">
+    <button id="light" type="button">Light</button><button id="dark" type="button">Dark</button>
+  </div>
 </div></header>
 <main>
   <div class="intro">
-    <div><h1>Market observatory</h1><p>Inspect wallet returns and the order book behind each market.</p></div>
+    <h1>Market terminal</h1>
     <div class="demo-control">
       <button id="demo" type="button" aria-describedby="demoMessage">Load demo</button>
       <p class="notes" id="demoMessage" role="status"></p>
@@ -145,9 +260,63 @@ footer { margin: 24px auto; font-size: 13px; color: var(--muted); }
     </form>
     <p class="notes" id="walletMessage" role="status"></p>
   </div>
-  <div class="grid">
+  <div class="switch" id="panels" role="group" aria-label="Workspace">
+    <button id="walletTab" type="button" aria-pressed="true">Wallet</button>
+    <button id="tapeTab" type="button" aria-pressed="false">Tape</button>
+    <button id="activityTab" type="button" aria-pressed="false" disabled>Activity</button>
+  </div>
+  <div class="grid" id="board" data-panel="wallet">
+    <section id="tapePanel">
+      <div class="line panel-title"><h2>Market tape</h2><span id="health" class="tag">Loading</span></div>
+      <div id="emptyTape" class="empty">
+        <svg viewBox="0 0 160 85" width="160" height="85" aria-hidden="true"><path fill="var(--depth-buy)" d="M4 12h40v16h16v20h15v28H4z"/><path fill="var(--depth-sell)" d="M85 76V51h18V34h14V17h39v59z"/><path d="M4 12h40v16h16v20h15v28M85 76V51h18V34h14V17h39" fill="none" stroke="currentColor" stroke-width="2"/></svg>
+        <h3 id="tapeTitle">Checking for a tape…</h3><p id="tapeDetail"></p>
+      </div>
+      <div id="inspector" hidden>
+        <form id="lookup">
+          <div class="market-field">
+            <label for="assets">Market and outcome</label><select id="assets"></select>
+            <p class="notes" id="selectedMarket" aria-hidden="true"></p>
+          </div>
+          <div class="market-field" id="timeline" hidden>
+            <div class="line"><label for="scrub">Replay position</label><output id="position" for="scrub"></output></div>
+            <input type="range" id="scrub" step="1" aria-describedby="range">
+          </div>
+          <div class="market-field" id="stops" role="group" aria-label="Replay shortcuts">
+            <button type="button" id="early" hidden>200 ms</button>
+            <button type="button" id="middle" hidden>1,600 ms</button>
+            <button type="button" id="gap" hidden>4,000 ms</button>
+            <button type="button" id="late" hidden>6,000 ms</button>
+            <button type="button" id="latest">Latest</button>
+          </div>
+          <div>
+            <label for="time">Receive time (UTC)</label>
+            <input id="time" type="text" inputmode="numeric" autocomplete="off" placeholder="Latest" aria-describedby="timeHelp tapeMessage">
+          </div>
+          <button type="submit" aria-describedby="tapeMessage">View</button>
+        </form>
+      </div>
+      <p class="notes" id="tapeMessage" role="status"></p>
+      <p class="notes" id="timeHelp" hidden>Enter Unix milliseconds or leave blank for the latest book.</p>
+      <p class="notes" id="range"></p>
+      <p class="notes" id="stamp"></p>
+      <h3 id="quote"></h3>
+      <div id="depth" hidden>
+        <div class="quotes">
+          <div class="bid"><small>Best bid</small><strong id="bestBid"></strong></div>
+          <div><small>Spread</small><strong id="spread"></strong></div>
+          <div class="ask"><small>Best ask</small><strong id="bestAsk"></strong></div>
+        </div>
+        <svg id="curve" viewBox="0 0 400 112" preserveAspectRatio="none" role="img" aria-labelledby="depthSummary">
+          <path d="M0 4H400M0 56H400M0 110H400" stroke="var(--line)"/>
+          <path id="buyCurve" class="bid"/><path id="sellCurve" class="ask"/>
+        </svg>
+        <p class="notes" id="depthSummary"></p>
+      </div>
+      <div class="book"><div class="bid" id="bids"></div><div class="ask" id="asks"></div></div>
+    </section>
     <section class="wallet-panel">
-      <div class="line"><h2>Wallet forensics</h2><span class="tag" id="walletState">Ready</span></div>
+      <div class="line panel-title"><h2>Wallet forensics</h2><span class="tag" id="walletState">Ready</span></div>
       <div class="empty" id="emptyWallet">
         <svg viewBox="0 0 160 85" width="160" height="85" aria-hidden="true"><path fill="var(--drawing-fill)" d="M8 76V56l31-12 19 7 28-27 29 10 37-22v64z"/><path fill="none" stroke="currentColor" stroke-width="2" d="M8 56l31-12 19 7 28-27 29 10 37-22"/><circle cx="86" cy="24" r="4" fill="var(--drawing-dot)"/></svg>
         <h3>Start with a wallet</h3><p>Enter a public address above or load synthetic activity to compare cash flow and open inventory.</p>
@@ -163,40 +332,36 @@ footer { margin: 24px auto; font-size: 13px; color: var(--muted); }
             <div class="axis" aria-hidden="true"><span id="chartHigh"></span><span id="chartMid"></span><span id="chartLow"></span></div>
             <svg id="chart" viewBox="0 0 480 128" width="480" height="128" preserveAspectRatio="none" role="img" aria-label="Cumulative trade cash flow">
               <path d="M1 6H479M1 64H479M1 122H479" stroke="var(--line)"/>
+              <polygon id="cashFill" points=""/>
               <polyline id="line" fill="none" stroke="var(--chart)" stroke-width="2.5" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>
             </svg>
           </div>
-          <h3>Fee-visible fills</h3><div id="fees"></div>
-          <h3 id="ledgerTitle">Activity ledger</h3><p class="notes" id="ledgerNote"></p>
-          <div class="scroll" id="ledger" role="region" aria-labelledby="ledgerTitle" tabindex="0"></div>
         </div>
       </div>
     </section>
-    <section>
-      <div class="line"><h2>Market tape</h2><span id="health" class="tag">Loading</span></div>
-      <div id="emptyTape" class="empty">
-        <svg viewBox="0 0 160 85" width="160" height="85" aria-hidden="true"><path fill="var(--depth-buy)" d="M4 12h40v16h16v20h15v28H4z"/><path fill="var(--depth-sell)" d="M85 76V51h18V34h14V17h39v59z"/><path d="M4 12h40v16h16v20h15v28M85 76V51h18V34h14V17h39" fill="none" stroke="currentColor" stroke-width="2"/></svg>
-        <h3 id="tapeTitle">Checking for a tape…</h3><p id="tapeDetail"></p>
+    <section id="fillPanel" hidden>
+      <h2>Fee-visible fills</h2>
+      <div id="volume" hidden>
+        <div class="dial">
+          <svg viewBox="0 0 120 120" aria-hidden="true">
+            <circle cx="60" cy="60" r="51"/>
+            <circle id="ring" cx="60" cy="60" r="51" pathLength="100"/>
+          </svg>
+          <div><strong id="share"></strong><small>Maker volume</small></div>
+        </div>
+        <div class="bar" aria-hidden="true"><span id="makerBar"></span></div>
+        <p class="notes" id="volumeLabel"></p>
       </div>
-      <div id="inspector" hidden>
-        <form id="lookup">
-          <div class="market-field">
-            <label for="assets">Market and outcome</label><select id="assets"></select>
-            <p class="notes" id="selectedMarket" aria-hidden="true"></p>
+      <div id="fees"></div>
+    </section>
+    <section id="activityPanel" hidden>
+          <div class="line ledger-head">
+            <h2 id="ledgerTitle">Activity ledger</h2>
+            <label>Action <select id="action"><option value="">All actions</option><option>BUY</option><option>SELL</option></select></label>
           </div>
-          <div>
-            <label for="time">Receive time (UTC)</label>
-            <input id="time" type="text" inputmode="numeric" autocomplete="off" placeholder="Latest" aria-describedby="timeHelp tapeMessage">
-          </div>
-          <button type="submit" aria-describedby="tapeMessage">View</button>
-        </form>
-      </div>
-      <p class="notes" id="tapeMessage" role="status"></p>
-      <p class="notes" id="timeHelp" hidden>Enter Unix milliseconds or leave blank for the latest book.</p>
-      <p class="notes" id="range"></p>
-      <p class="notes" id="stamp"></p>
-      <h3 id="quote"></h3>
-      <div class="book"><div class="bid" id="bids"></div><div class="ask" id="asks"></div></div>
+          <p class="notes" role="status" id="matches"></p>
+          <p class="notes" id="ledgerNote"></p>
+          <div class="scroll" id="ledger" role="region" aria-labelledby="ledgerTitle" tabindex="0"></div>
     </section>
   </div>
   <footer>Cash floor assigns no value to open shares. Venue marks exclude unpriced positions. All amounts are in USDC.</footer>
@@ -215,6 +380,42 @@ function numberNode(value) {
   n.className = 'number';
   return n;
 }
+const systemDark = matchMedia('(prefers-color-scheme: dark)');
+function appearance(dark) {
+  document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light');
+  el('dark').setAttribute('aria-pressed', String(dark));
+  el('light').setAttribute('aria-pressed', String(!dark));
+}
+systemDark.onchange = () => appearance(systemDark.matches);
+systemDark.onchange();
+for (const mode of ['light', 'dark']) {
+  el(mode).onclick = () => {
+    systemDark.onchange = null;
+    appearance(mode === 'dark');
+  };
+}
+
+let picked = false;
+function choosePanel(panel) {
+  el('board').setAttribute('data-panel', panel);
+  for (const name of ['wallet', 'activity', 'tape']) {
+    el(name + 'Tab').setAttribute('aria-pressed', String(panel === name));
+  }
+}
+for (const name of ['wallet', 'activity', 'tape']) {
+  el(name + 'Tab').onclick = () => {
+    picked = true;
+    choosePanel(name);
+  };
+}
+
+function auditPanels(available) {
+  el('fillPanel').hidden = el('activityPanel').hidden = !available;
+  el('activityTab').disabled = !available;
+  el('board').setAttribute('data-audit', available ? 'yes' : 'no');
+  if (!available && el('board').getAttribute('data-panel') === 'activity') choosePanel('wallet');
+}
+
 const unavailable = 'Not available';
 const amount = new Intl.NumberFormat('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 4});
 const tickAmount = new Intl.NumberFormat('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2});
@@ -304,6 +505,7 @@ function table(id, headers, rows, empty, {reflow = false, numericFrom = 0} = {})
   }
   t.append(head, body);
   el(id).replaceChildren(t);
+  return body;
 }
 
 const walletSources = {
@@ -387,9 +589,11 @@ function showCashFlow(flow) {
   el('chartSummary').replaceChildren('Latest ', numberNode(num(latest[1])), ' USDC.' + omitted);
   el('chart').setAttribute('aria-label', 'Cumulative trade cash flow, ' + num(Math.min(...values)) +
     ' to ' + num(Math.max(...values)) + ' USDC');
-  el('line').setAttribute('points', points.map(([i, value]) => [
+  const coordinates = points.map(([i, value]) => [
     4 + 472 * i / latest[0], 122 - 116 * (value - low) / (high - low)
-  ].join(',')).join(' '));
+  ].join(',')).join(' ');
+  el('line').setAttribute('points', coordinates);
+  el('cashFill').setAttribute('points', '4,122 ' + coordinates + ' 476,122');
 }
 
 function showWallet(data) {
@@ -418,9 +622,19 @@ function showWallet(data) {
     return box;
   }));
   showWarnings(data);
+  auditPanels(Boolean(a));
   if (!a) return;
 
   showCashFlow(data.cash_flow);
+  const share = a.posture?.maker?.dollar_share;
+  const valid = Number.isFinite(share) && share >= 0 && share <= 1;
+  el('volume').hidden = !valid;
+  if (valid) {
+    text('share', pct(share));
+    text('volumeLabel', 'Maker share of classified volume: ' + pct(share));
+    el('ring').setAttribute('stroke-dasharray', share * 100 + ' 100');
+    el('makerBar').style.width = share * 100 + '%';
+  }
   const roles = ['maker', 'taker'].map(role => {
     const p = a.posture?.[role];
     return [role, p?.count, pct(p?.count_share), num(p?.dollars), pct(p?.dollar_share)];
@@ -432,11 +646,23 @@ function showWallet(data) {
   const rows = data.activity;
   text('ledgerNote', data.activity_count > rows.length ?
     'Showing newest ' + count.format(rows.length) + ' of ' + count.format(data.activity_count) + ' activity rows.' : '');
+  const filter = el('action');
+  filter.value = '';
+  filter.disabled = !rows.length;
+  filter.onchange = () => {
+    const visible = filter.value ? rows.filter(r => (r.side || r.type) === filter.value) : rows;
+    text('matches', filter.value ? visible.length + ' of ' + rows.length + ' loaded rows' : '');
+    renderLedger(visible, filter.value);
+  };
+  filter.onchange();
+}
+
+function renderLedger(rows, action) {
   el('ledger').tabIndex = rows.length ? 0 : -1;
   table('ledger', ['Date and time (UTC)', 'Action', 'Outcome', 'Shares', 'Price', 'USDC'], rows.map(r => [
     (Number.isSafeInteger(r.timestamp) && utc(r.timestamp * 1000).slice(0, 19)) || unavailable,
     r.side || r.type || unavailable, r.outcome || unavailable, num(r.size), num(r.price), num(r.usdc_size)
-  ]), 'No activity rows in the saved snapshot.', {reflow: true, numericFrom: 3});
+  ]), action ? 'No matching actions in the loaded rows.' : 'No activity rows in the saved snapshot.', {reflow: true, numericFrom: 3});
 }
 
 const bookStates = {
@@ -505,6 +731,7 @@ function noTape() {
 }
 
 function clearBook(heading = '') {
+  el('depth').hidden = true;
   text('quote', heading);
   text('stamp', '');
   for (const side of ['bids', 'asks']) el(side).replaceChildren();
@@ -523,6 +750,43 @@ function failTape(message) {
   text('tapeMessage', message);
 }
 
+// Compare cumulative sizes on one scale, by rank outward from the best quotes.
+function showDepth(book) {
+  const sides = [book.bids, book.asks];
+  if (!sides.every(side => Array.isArray(side) && side.length)) return;
+  const [bids, asks] = sides.map(side => side.slice(0, 12));
+  const bid = bids[0][0], ask = asks[0][0];
+  if (num(bid) === unavailable || num(ask) === unavailable || Number(ask) <= Number(bid)) return;
+  const sums = [];
+  for (const rows of [bids, asks]) {
+    let total = 0;
+    const levels = [];
+    for (const [, size] of rows) {
+      if (num(size) === unavailable || Number(size) <= 0) return;
+      total += Number(size);
+      if (!Number.isFinite(total)) return;
+      levels.push(total);
+    }
+    sums.push(levels);
+  }
+  const [buy, sell] = sums;
+  const maximum = Math.max(buy.at(-1), sell.at(-1));
+  const step = 196 / Math.max(buy.length, sell.length);
+  function curve(levels, direction) {
+    let path = 'M' + (200 + direction * 4) + ' 110';
+    for (const size of levels) path += ' V' + (110 - 106 * (size / maximum)) + ' h' + direction * step;
+    return path + ' V110';
+  }
+  text('bestBid', num(bid));
+  text('bestAsk', num(ask));
+  text('spread', num(Number(ask) - Number(bid)));
+  el('buyCurve').setAttribute('d', curve(buy, -1));
+  el('sellCurve').setAttribute('d', curve(sell, 1));
+  text('depthSummary', 'Cumulative shares by level from center · ' +
+    num(buy.at(-1)) + ' bid / ' + num(sell.at(-1)) + ' ask across the rows shown.');
+  el('depth').hidden = false;
+}
+
 function showBook(b) {
   clearBook(lookup(bookStates, b.state, 'Order book unavailable'));
   const stamp = utc(b.t);
@@ -533,11 +797,28 @@ function showBook(b) {
     text('tapeMessage', [...reasons].map(reason => lookup(tapeReasons, reason, 'Details are unavailable.')).join(' '));
     return;
   }
+  showDepth(b);
+  const sizes = side => (b[side] || []).slice(0, 12).map(([, size]) =>
+    num(size) === unavailable ? 0 : Number(size));
+  const maxSize = Math.max(0, ...sizes('bids'), ...sizes('asks'));
   text('tapeMessage', '');
   for (const side of ['bids', 'asks']) {
     const rows = (b[side] || []).slice(0, 12).map(([price, size]) => [num(price), num(size)]);
-    table(side, [side === 'bids' ? 'Bid' : 'Ask', 'Size'], rows, 'No ' + side + ' at this time.');
+    const body = table(side, [side === 'bids' ? 'Bid' : 'Ask', 'Size'], rows, 'No ' + side + ' at this time.');
+    if (maxSize && rows.length) {
+      sizes(side).forEach((size, index) => {
+        if (size > 0) body.children[index].style.setProperty('--size', (size / maxSize) * 100 + '%');
+      });
+    }
   }
+}
+
+const stops = {early: '200', middle: '1600', gap: '4000', late: '6000', latest: ''};
+for (const [id, time] of Object.entries(stops)) {
+  el(id).onclick = () => {
+    el('time').value = viewTime = time;
+    return book(true);
+  };
 }
 
 async function book(loading) {
@@ -546,6 +827,11 @@ async function book(loading) {
   const current = inspection;
   const request = ++bookRequest;
   const t = viewTime;
+  if (loading || !dragging) syncSlider();
+  for (const [id, time] of Object.entries(stops)) {
+    el(id).hidden = Boolean(time) && !sample;
+    el(id).setAttribute('aria-pressed', String(time === t));
+  }
   const stale = () => current !== inspection || request !== bookRequest;
   if (t && (!/^[0-9]+$/.test(t) || Number(t) > maxReceiveTime)) {
     clearBook('Order book unavailable');
@@ -594,11 +880,67 @@ function updateMarkets(assets) {
   return selector.value !== old;
 }
 
+let bounds = null;
+let dragging = false;
+const scrub = el('scrub');
+function clearRange() {
+  text('range', '');
+  bounds = null;
+  syncSlider();
+}
+function position(ms) {
+  const label = String(ms) + ' ms';
+  text('position', label);
+  scrub.setAttribute('aria-valuetext', label);
+}
+function syncSlider() {
+  dragging = false;
+  el('timeline').hidden = !bounds;
+  if (!bounds) return;
+  const [first, last] = bounds;
+  scrub.min = String(first);
+  scrub.max = String(last);
+  const t = viewTime === '' ? last : Number(viewTime);
+  const valid = /^[0-9]*$/.test(viewTime) && t >= first && t <= last;
+  scrub.value = String(valid ? t : last);
+  position(scrub.value);
+  if (!valid) {
+    text('position', 'Select a time in range');
+    scrub.setAttribute('aria-valuetext', 'Select a time in range');
+  }
+}
+// Preview the thumb locally. Only a committed change issues a replay request.
+scrub.oninput = () => {
+  dragging = true;
+  position(scrub.value);
+};
+scrub.onchange = () => {
+  if (!bounds || !dragging) return;
+  el('time').value = viewTime = scrub.value;
+  return book(true);
+};
+// One native arrow press would move a single millisecond.
+scrub.onkeydown = event => {
+  const way = {ArrowLeft: -1, ArrowDown: -1, ArrowRight: 1, ArrowUp: 1}[event.key];
+  if (!way || !bounds || event.altKey || event.ctrlKey || event.metaKey) return;
+  event.preventDefault();
+  const [first, last] = bounds;
+  const step = Math.max(1, Math.round((last - first) / 100));
+  const target = String(Math.min(last, Math.max(first, Number(scrub.value) + way * step)));
+  if (target === scrub.value) return;
+  scrub.value = target;
+  scrub.oninput();
+  return scrub.onchange();
+};
+scrub.onblur = () => { if (dragging) syncSlider(); };
+
 function showRange(health) {
   // The generated demo starts at zero. Other sources must already supply both bounds.
   const first = sample ? 0 : health.first_ms;
   const start = utc(first);
   const end = utc(health.last_ms);
+  bounds = start && end && first < health.last_ms ? [first, health.last_ms] : null;
+  if (!dragging || !bounds) syncSlider();
   text('range', start && end && first <= health.last_ms ? 'Receive range: ' + start + ' UTC to ' + end + ' UTC' : '');
 }
 
@@ -625,7 +967,7 @@ async function tape() {
     if (!available) {
       ++bookRequest;
       clearBook();
-      text('range', '');
+      clearRange();
       text('tapeMessage', '');
       text('health', 'No outcomes');
       tapePlaceholder('No outcomes available', 'The tape source is reachable and has no outcomes to show.');
@@ -638,7 +980,7 @@ async function tape() {
     if (changed || (!pendingBook && previous === bookRequest)) await book(changed);
   } catch (error) {
     if (current !== inspection || previous !== bookRequest) return;
-    text('range', '');
+    clearRange();
     failTape(tapeError(error));
   } finally {
     if (refreshing === current) refreshing = null;
@@ -648,6 +990,7 @@ async function tape() {
 async function inspect(current, demo, address) {
   const headers = demo ? {} : {'X-Wallet': address};
   const message = demo ? 'demoMessage' : 'walletMessage';
+  auditPanels(false);
   el('audit').hidden = true;
   el('emptyWallet').hidden = true;
   text('walletState', 'Reading');
@@ -677,6 +1020,7 @@ async function inspect(current, demo, address) {
 
 function beginInspection(demo) {
   if (sample || demo) el('time').value = viewTime = '';
+  choosePanel('wallet');
   sample = demo;
   active = demo;
   pendingBook = 0;
@@ -685,7 +1029,7 @@ function beginInspection(demo) {
   el('emptyTape').hidden = false;
   el('timeHelp').hidden = true;
   clearBook();
-  text('range', '');
+  clearRange();
   text('demoMessage', '');
   text('walletMessage', '');
   text('tapeMessage', '');
@@ -731,6 +1075,7 @@ get('mode').then(mode => {
     el('walletControls').hidden = true;
     el('demo').onclick();
   } else if (mode.tape) {
+    if (!picked) choosePanel('tape');
     active = true;
     tape();
   } else noTape();

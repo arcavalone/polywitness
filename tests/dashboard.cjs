@@ -13,7 +13,7 @@ function element(tagName) {
   let content = '';
   return {
     tagName, children: [], options: [], value: '', hidden: false,
-    attributes: {},
+    attributes: {}, style: {setProperty(name, value) { this[name] = value; }},
     get textContent() {
       return content + this.children.map(child => typeof child === 'string' ? child : child.textContent).join('');
     },
@@ -48,7 +48,8 @@ function boot() {
   const page = {
     URLSearchParams, setTimeout(run, delay) { timers.push({run, delay}); },
     setInterval(run) { refresh = run; },
-    document: {getElementById: el, createElement: element, hidden: false},
+    matchMedia: query => ({matches: query === '(prefers-color-scheme: dark)'}),
+    document: {documentElement: el('root'), getElementById: el, createElement: element, hidden: false},
     fetch(url, {headers}) {
       return new Promise((resolve, reject) => pending.push({
         url, headers, reject, send(data, status = 200) {
@@ -124,14 +125,15 @@ function testMarkup() {
   assert.match(css, /#selectedMarket\s*\{[^}]*overflow-wrap:\s*anywhere/);
   assert.match(css, /@container wallet \(max-width:\s*34rem\)/);
   assert.match(css, /\.data-table tbody tr\s*\{[^}]*grid-template-columns:\s*repeat\(2,\s*minmax\(0,\s*1fr\)\)/);
-  assert.match(css, /\.grid\s*\{[^}]*minmax\(0,\s*1\.4fr\)\s+minmax\(0,\s*1fr\)/);
+  assert.match(css, /\.grid\s*\{[^}]*minmax\(0,\s*1fr\)\s+minmax\(0,\s*1\.4fr\)/);
   assert.match(css, /button,\s*select\s*\{[^}]*cursor:\s*pointer/);
   for (const state of ['hover', 'active']) {
     assert.match(css, new RegExp('button:enabled:' + state + ',\\s*select:enabled:' + state));
     assert.match(css, new RegExp('button\\.primary:enabled:' + state));
   }
   assert.match(css, /:focus-visible\s*\{[^}]*outline:\s*3px solid var\(--focus\)[^}]*outline-offset:\s*2px/);
-  assert.match(css, /@media \(prefers-color-scheme:\s*dark\)/);
+  assert.match(css, /:root\[data-theme="dark"\]/);
+  assert.match(css, /@media \(max-width: 850px\)/);
   assert.doesNotMatch(html, /\u2014/);
   checkContrast();
 }
@@ -139,7 +141,7 @@ function testMarkup() {
 function checkContrast() {
   const tokens = block => Object.fromEntries([...block.matchAll(/--([\w-]+):\s*(#[\da-f]{6})\b/gi)]
     .map(match => [match[1], match[2]]));
-  const [light, dark] = [...css.matchAll(/:root\s*\{([^}]+)\}/g)].map(match => tokens(match[1]));
+  const [light, dark] = [...css.matchAll(/:root(?:\[data-theme="dark"\])?\s*\{([^}]+)\}/g)].map(match => tokens(match[1]));
   function luminance(hex) {
     const [r, g, b] = hex.slice(1).match(/../g).map(pair => parseInt(pair, 16) / 255)
       .map(value => value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4);
@@ -588,6 +590,161 @@ async function testOrder() {
   assert.equal(h.pending.length, 0);
 }
 
+async function testDepthAndReplay() {
+  const h = boot();
+  await h.reply('mode?', {});
+  await loadDemo(h);
+  assert.equal(h.read('spread'), '0.20');
+  assert.equal(h.el('asks').children[0].children[1].children[0].style['--size'], '60%');
+  assert.equal(h.el('depth').hidden, false);
+  assert.equal(h.el('buyCurve').getAttribute('d'), 'M196 110 V4 h-196 V110');
+  const first = h.el('early').onclick();
+  const old = h.take('tape/book_at?asset=1&t=200&demo=1');
+  assert.equal(h.el('depth').hidden, true);
+  const middle = h.el('middle').onclick();
+  await h.reply('tape/book_at?asset=1&t=1600&demo=1', {...depth, state: 'dirty'});
+  await middle;
+  old.send(depth);
+  await first;
+  assert.equal(h.el('depth').hidden, true);
+  assert.equal(h.el('middle').getAttribute('aria-pressed'), 'true');
+  const late = h.el('late').onclick();
+  await h.reply('tape/book_at?asset=1&t=6000&demo=1', {...depth, bids: [[0.4, 5], [0.3, 10]]});
+  await late;
+  assert.match(h.read('depthSummary'), /15.00 bid \/ 3.00 ask/);
+  assert.equal(h.el('depth').hidden, false);
+  const latest = h.el('latest').onclick();
+  assert.equal(h.el('time').value, '');
+  await h.reply('tape/book?asset=1&demo=1', {...depth, asks: []});
+  await latest;
+  assert.equal(h.el('depth').hidden, true);
+  assert.equal(h.el('bids').children.length, 1);
+  h.page.showBook({...depth, asks: [[0.6, 'invalid']]});
+  assert.equal(h.el('depth').hidden, true);
+  h.page.showBook({...depth, asks: [[0.3, 5]]});
+  assert.equal(h.el('depth').hidden, true);
+  const real = h.submit('search');
+  await h.reply('wallet?', {});
+  await h.reply('mode?', {tape: true});
+  await h.reply('tape/health?', health);
+  await h.reply('tape/markets?', markets);
+  await h.reply('tape/book?asset=1', depth);
+  await real;
+  for (const id of ['early', 'middle', 'late']) assert.equal(h.el(id).hidden, true);
+  assert.equal(h.el('latest').hidden, false);
+}
+
+function testFilter() {
+  const h = boot();
+  const data = {audit: {}, activity_count: 5, activity: [{side: 'BUY'}, {type: 'REDEEM'}]};
+  h.page.showWallet(data);
+  const filter = h.el('action');
+  filter.value = 'BUY';
+  filter.onchange();
+  assert.equal(h.read('matches'), '1 of 2 loaded rows');
+  assert.doesNotMatch(h.read('ledger'), /REDEEM/);
+  filter.value = 'SELL';
+  filter.onchange();
+  assert.match(h.read('ledger'), /No matching actions/);
+  h.page.showWallet(data);
+  assert.equal(filter.value, '');
+  assert.match(h.read('ledger'), /REDEEM/);
+  assert.equal(h.read('matches'), '');
+}
+
+async function testWorkspace() {
+  const h = boot();
+  const attr = (id, key) => h.el(id).getAttribute(key);
+  assert.equal(attr('root', 'data-theme'), 'dark');
+  h.el('light').onclick();
+  assert.equal(attr('root', 'data-theme'), 'light');
+  assert.equal(attr('light', 'aria-pressed'), 'true');
+  await h.reply('mode?', {});
+  await loadDemo(h);
+  assert.equal(h.el('activityTab').disabled, true);
+  h.page.showWallet({audit: {posture: {maker: {dollar_share: 0.6}}}, activity: []});
+  assert.equal(h.read('share'), '60.0%');
+  assert.equal(h.el('activityTab').disabled, false);
+  h.el('activityTab').onclick();
+  assert.equal(attr('board', 'data-panel'), 'activity');
+  h.el('tapeTab').onclick();
+  assert.equal(attr('board', 'data-panel'), 'tape');
+  const slider = h.el('scrub');
+  slider.value = '4000';
+  slider.oninput();
+  assert.equal(h.read('position'), '4000 ms');
+  assert.equal(h.pending.length, 0);
+  const done = slider.onchange();
+  await h.reply('tape/book_at?asset=1&t=4000&demo=1', {state: 'stale_conn', t: 4000});
+  await done;
+  assert.equal(h.el('depth').hidden, true);
+  h.el('dark').onclick();
+  assert.equal(h.el('time').value, '4000');
+  h.el('activityTab').onclick();
+  h.page.showWallet({summary: {}});
+  assert.equal(attr('board', 'data-panel'), 'wallet');
+  assert.equal(h.el('activityPanel').hidden, true);
+  assert.equal(h.el('fillPanel').hidden, true);
+  assert.equal(h.pending.length, 0);
+
+  const recording = boot();
+  await recording.reply('mode?', {tape: true});
+  const first = 1780000000123;
+  await recording.reply('tape/health?', {source: 'recording', first_ms: first, last_ms: first + 6000});
+  await recording.reply('tape/markets?', markets);
+  await recording.reply('tape/book?asset=1', depth);
+  const r = recording.el('scrub');
+  assert.equal(r.min, String(first));
+  assert.equal(r.max, String(first + 6000));
+  r.value = String(first + 1);
+  r.oninput();
+  const refresh = recording.refresh();
+  await recording.reply('tape/health?', {source: 'recording', first_ms: first, last_ms: first + 6000});
+  await recording.reply('tape/markets?', markets);
+  await recording.reply('tape/book?asset=1', depth);
+  await refresh;
+  assert.equal(r.value, String(first + 1), 'Polling interrupted a drag');
+  const answer = r.onchange();
+  await recording.reply('tape/book_at?asset=1&t=' + (first + 1), depth);
+  await answer;
+  async function press(key, expected) {
+    let stopped = false;
+    const moved = r.onkeydown({key, preventDefault() { stopped = true; }});
+    await recording.reply('tape/book_at?asset=1&t=' + expected, depth);
+    await moved;
+    assert.equal(stopped, true);
+    assert.equal(r.value, String(expected));
+  }
+  await press('ArrowRight', first + 61);
+  await press('ArrowLeft', first + 1);
+  await press('ArrowDown', first);
+  function limit(key, time) {
+    let stopped = false;
+    const book = recording.read('quote');
+    assert.equal(r.onkeydown({key, preventDefault() { stopped = true; }}), undefined);
+    assert.equal(stopped, true);
+    assert.equal(recording.pending.length, 0);
+    assert.equal(recording.el('time').value, time);
+    assert.equal(recording.el('latest').getAttribute('aria-pressed'), String(time === ''));
+    assert.equal(recording.read('quote'), book);
+    assert.equal(recording.el('depth').hidden, false);
+  }
+  limit('ArrowLeft', String(first));
+  limit('ArrowDown', String(first));
+  const newest = recording.el('latest').onclick();
+  await recording.reply('tape/book?asset=1', depth);
+  await newest;
+  limit('ArrowRight', '');
+  limit('ArrowUp', '');
+  assert.equal(r.onkeydown({key: 'Home'}), undefined);
+  assert.equal(recording.pending.length, 0);
+  assert.ok(html.indexOf('id="tapePanel"') < html.indexOf('class="wallet-panel"'), 'Tab order differs from the layout');
+  recording.page.showRange({last_ms: first + 1});
+  assert.equal(recording.el('timeline').hidden, true);
+  recording.page.showRange({first_ms: first, last_ms: first});
+  assert.equal(recording.el('timeline').hidden, true);
+}
+
 async function run() {
   testMarkup();
   testNumberLayout();
@@ -598,6 +755,9 @@ async function run() {
   await testTapeStates();
   await testLookups();
   await testOrder();
+  await testWorkspace();
+  testFilter();
+  await testDepthAndReplay();
 }
 
 const timer = setTimeout(() => { throw Error('Unanswered synthetic request'); }, 5000);

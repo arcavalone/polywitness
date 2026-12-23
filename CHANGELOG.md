@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.2.0
+
+### Dashboard
+
+- A new layout places the market tape, wallet results, fills and activity ledger side by side on a desktop. On a phone or narrow window, Wallet, Tape and Activity are separate tabs.
+- Light and Dark buttons override the system theme until the page is reloaded.
+- A slider moves through a recording. It appears when the times of the first and last rows are known, and typing an exact millisecond still works. Each arrow key press moves it by one hundredth of the range. Recording health now reports `first_ms` beside `last_ms`.
+- A chart above the order book compares cumulative shares on each side, with the best bid, best ask and spread. It shows up to 12 levels a side and stays hidden when the book is unavailable or one-sided.
+- The activity ledger can show only buys or only sells. The filter covers the loaded rows and leaves the totals unchanged.
+
+### Tests
+
+- The test suite failed when the system's temporary folder was a Windows short name. One test check also depended on a decompression detail that changed in Python 3.14.8. The package itself was not affected.
+
 ## 0.1.0 (first public release)
 
 Polywitness records public Polymarket order books for live lookup and replay. It collects public wallet activity and reconciles saved snapshots offline. The command line, local dashboard and stdio MCP server let you query the data and inspect the results.

@@ -78,7 +78,7 @@ class Package(unittest.TestCase):
         for phrase in (
             "quiet, local, read-only tool",
             "Energy, rhythm and motion are each 1 of 3",
-            "Teal marks the main action and cash-flow line",
+            "Blue marks the desktop action and cash-flow line",
             "side by side when there is room to compare",
             "System sans-serif keeps labels legible and loads locally",
             "Marked net leads a local audit because it includes open shares",

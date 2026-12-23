@@ -6768,7 +6768,7 @@ CASES.extend(
         ),
         (
             "dashboard shows a ready book after a failed catalogue refresh",
-            "text('range', '');\n    failTape(tapeError(error));",
+            "clearRange();\n    failTape(tapeError(error));",
             "failTape(tapeError(error));\n    text('quote', 'Order book');",
         ),
         (
@@ -6805,8 +6805,8 @@ CASES.extend(
         ),
         (
             "dashboard lets market columns expand the page",
-            "minmax(0, 1.4fr) minmax(0, 1fr)",
-            "1.4fr 1fr",
+            "minmax(0, 1fr) minmax(0, 1.4fr)",
+            "1fr 1.4fr",
         ),
         (
             "dashboard hides the ledger cutoff",
@@ -6971,8 +6971,8 @@ CASES.extend(
         ),
         (
             "dashboard ignores the system dark setting",
-            "@media (prefers-color-scheme: dark)",
-            "@media (prefers-color-scheme: light)",
+            "(prefers-color-scheme: dark)",
+            "(prefers-color-scheme: light)",
         ),
         (
             "dashboard restores unreadable dark theme labels",
@@ -7061,6 +7061,41 @@ CASES.extend(
             "start && end ?",
         ),
         (
+            "dashboard poll interrupts a slider drag",
+            "if (loading || !dragging) syncSlider();",
+            "syncSlider();",
+        ),
+        (
+            "dashboard arrow key moves one millisecond",
+            "Math.max(1, Math.round((last - first) / 100))",
+            "1",
+        ),
+        (
+            "dashboard arrow key at a limit asks again",
+            "if (target === scrub.value) return;",
+            "",
+        ),
+        (
+            "dashboard arrow key leaves the recorded range",
+            "Math.min(last, Math.max(first, Number(scrub.value) + way * step))",
+            "Number(scrub.value) + way * step",
+        ),
+        (
+            "dashboard drops the selected slider millisecond",
+            "el('time').value = viewTime = scrub.value;",
+            "el('time').value = viewTime = scrub.max;",
+        ),
+        (
+            "dashboard leaves the prior ledger beside a public summary",
+            "auditPanels(Boolean(a));",
+            "auditPanels(true);",
+        ),
+        (
+            "dashboard leaves the prior chart after a feed loss",
+            "el('depth').hidden = true;",
+            "el('depth').hidden = false;",
+        ),
+        (
             "dashboard exposes the masthead as navigation",
             '<header><div class="masthead">',
             '<header><nav class="masthead">',
@@ -7085,7 +7120,7 @@ CASES.extend(
         ),
         (
             "dashboard leaves the colour choice unexplained",
-            "Teal marks the main action and cash-flow line",
+            "Blue marks the desktop action and cash-flow line",
         ),
         (
             "dashboard leaves the layout choice unexplained",

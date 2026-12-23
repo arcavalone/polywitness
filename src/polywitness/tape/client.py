@@ -48,6 +48,7 @@ class Recording:
 
         self.root = root
         self.replay = Replay(root, index=index, index_mode=index_mode)
+        self.start = None
         self.end = None
         self.lock = threading.Lock()
         self.loading = None
@@ -65,7 +66,7 @@ class Recording:
         states = defaultdict(lambda: deque(maxlen=STATE_LIMIT))
         trades = deque(maxlen=TRADE_LIMIT)
         truncated = False
-        end = None
+        start = end = None
         for path in segments(self.root):
             source = (path, stamp(path))
             try:
@@ -73,6 +74,8 @@ class Recording:
                     if i % 1024 == 0:
                         time_left()
                     end = row["t"]
+                    if start is None:
+                        start = end
                     asset = row.get("asset")
                     if row["type"] == "checkpoint":
                         assets[asset] = row["book"]["meta"]
@@ -108,6 +111,7 @@ class Recording:
         self.assets, self.resolved, self.states, self.trades = assets, resolved, states, trades
         self.truncated = truncated
         self.unknown = unknown - resolved
+        self.start = start
         self.end = end
 
     def _failed(self, ready, exc):
@@ -168,6 +172,7 @@ class Recording:
         if route == "health":
             return dict(
                 source="recording",
+                first_ms=self.start,
                 last_ms=self.end,
                 assets=len(self.assets),
                 catalogue_truncated=self.truncated,

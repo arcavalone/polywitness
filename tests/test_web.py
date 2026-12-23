@@ -1048,6 +1048,19 @@ class LocalPage(unittest.TestCase):
                 url = f"{self.url}/api/tape/{route}?asset=1&t=100&levels={levels}"
                 self.assertEqual(Urllib().request(url).status, 400)
 
+    def test_recording_range_uses_first_and_last_rows(self):
+        from polywitness.tape.client import Recording
+        from polywitness.tape.recorder import append, segment
+
+        root = self.app.root / "bounds"
+        self.app.tape = Recording(root)
+        start, end = 3600123, 7200001
+        for t in (start, end):
+            append(segment(root, t), [dict(v=FORMAT_VERSION, t=t, type="watermark")])
+        reply = Urllib().request(self.url + "/api/tape/health")
+        self.assertEqual(reply.status, 200)
+        self.assertEqual((reply.json()["first_ms"], reply.json()["last_ms"]), (start, end))
+
     def test_cold_catalogue_outlives_request(self):
         import gzip
 
