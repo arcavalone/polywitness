@@ -4,6 +4,10 @@
 
 Polywitness records a public Polymarket order book and reconciles public wallet activity. Use it to ask what depth was visible at a particular receive time, or how much of a wallet's result depends on open inventory. All services are read-only. No account credentials are needed.
 
+![Dashboard in dark mode with the order book, wallet results, fills and activity ledger side by side](https://github.com/arcavalone/polywitness/raw/main/docs/images/dashboard.png)
+
+*The built-in demo. All data shown is synthetic.*
+
 ## Can you trust it?
 
 See what review found, run the same checks locally and find out how to report a vulnerability. [Changelog](https://github.com/arcavalone/polywitness/blob/main/CHANGELOG.md), [verification guide](https://github.com/arcavalone/polywitness/blob/main/docs/VERIFICATION.md), [security policy](https://github.com/arcavalone/polywitness/blob/main/SECURITY.md)
@@ -34,6 +38,13 @@ polywitness wallet verify --demo
 ```sh
 polywitness tape analyze --demo
 ```
+
+The book disappears when recorded depth disagrees or the feed drops, and returns once there is fresh evidence. On a phone, each panel gets its own tab.
+
+<p>
+<img src="https://github.com/arcavalone/polywitness/raw/main/docs/images/replay.gif" width="480" alt="Dragging the replay slider in the demo: the order book disappears during a depth disagreement and a feed gap, then returns">
+<img src="https://github.com/arcavalone/polywitness/raw/main/docs/images/phone.png" width="240" alt="The Tape tab on a phone in light mode, showing the demo order book">
+</p>
 
 Verification prints JSON. Add `--out results` to keep both audit receipts. Analysis writes `validation_report.json` and `validation_report.md` to the current directory by default. Choose an output directory outside the recording to keep a report if analysis stops partway, for example because of damage, an unsupported version or the CPU budget.
 
