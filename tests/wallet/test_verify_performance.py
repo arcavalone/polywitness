@@ -114,6 +114,9 @@ class VerifyPerformance(unittest.TestCase):
                 "reward",
             ],
         )
+        # The rest of the receipt must not move when these explanations change.
+        self.assertTrue(result.pop("cash_by_market")["agrees"])
+        self.assertEqual(result.pop("claim_check")["reason"], "incomplete_history")
         # JSON's shortest round-trip representation also distinguishes signed zero.
         payload = json.dumps(result, sort_keys=True, allow_nan=False).encode()
         self.assertEqual(

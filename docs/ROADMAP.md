@@ -11,14 +11,6 @@ From 1.0, these stay compatible until the next major version:
 - MCP tool names and arguments
 - the keys in `audit.json`, `validation_report.json` and the ledger CSV
 
-## 0.4: explain a wallet result
-
-- Start from a total and follow it to the markets and rows behind it.
-- Show recorded cash by market, apart from the value of open shares. Cash that cannot be assigned to one market, such as some conversions, stays on its own line.
-- Enter a claimed P&L and its time in the dashboard. The answer is consistent, different or cannot tell. Missing prices, an incomplete history or a different cutoff always gives cannot tell.
-- Save the result as one self-contained page with its data time, coverage and warnings.
-- Read saved ledger rows through MCP.
-
 ## 0.5: collect without a terminal
 
 - Start, stop and resume a wallet collection from the dashboard. One runs at a time, and only when you ask.

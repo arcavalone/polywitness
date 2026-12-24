@@ -16,6 +16,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 from urllib.parse import urlencode
 
+from polywitness.demo.generate import wallet
 from polywitness.http import Response, TokenBucket, Urllib
 from polywitness.tape.api import Handler, Server
 from polywitness.tape.recorder import FORMAT_VERSION
@@ -233,7 +234,7 @@ class LocalPage(unittest.TestCase):
             view = self.wait_for_audit()
         self.assertEqual(view["ledger"]["actions"], ["BUY", "REDEEM"])
         self.assertIs(view["ledger"]["complete"], False)
-        key = view["ledger"]["id"]
+        key, ledger_id = view["ledger"]["key"], view["ledger"]["id"]
 
         def page(**params):
             query = urlencode({"id": key, "demo": 1, **params})
@@ -266,7 +267,7 @@ class LocalPage(unittest.TestCase):
         self.assertEqual(reply.headers["Content-Type"], "text/csv; charset=utf-8")
         saved = list(csv.DictReader(io.StringIO(reply.body.decode("utf-8-sig"))))
         self.assertEqual(
-            [(r["row"], r["type"], r["ledger"]) for r in saved], [("443", "REDEEM", key)]
+            [(r["row"], r["type"], r["ledger"]) for r in saved], [("443", "REDEEM", ledger_id)]
         )
 
         with patch("polywitness.wallet.ledger.time_left", side_effect=TimeoutError("late")):
@@ -278,6 +279,83 @@ class LocalPage(unittest.TestCase):
             self.assertEqual(reply.status, 410)
             self.assertEqual(json.loads(reply.body)["reason"], "ledger_gone")
         self.assertEqual(page(id="")[0], 410)
+
+    def test_result_routes(self):
+        view = self.wait_for_audit()
+        key = view["ledger"]["key"]
+        end = view["audit"]["coverage"]["activity"]["end"]
+        net = view["audit"]["mark_to_market_net"]
+
+        def fetch(path, **params):
+            query = urlencode({"id": key, **params})
+            reply = Urllib().request(self.url + f"/api/{path}?" + query)
+            return reply.status, reply.headers["Content-Type"], reply.body
+
+        def claim(**params):
+            status, _, body = fetch("claim", **params)
+            return status, json.loads(body)
+
+        self.assertEqual(claim(claimed=net, at=end)[1]["verdict"], "consistent")
+        self.assertEqual(claim(claimed="9999", at=end)[1]["verdict"], "different")
+        self.assertEqual(claim(claimed=net)[1]["reason"], "no_time")
+        self.assertEqual(claim(at=end)[0], 400)
+        self.assertEqual(claim(claimed=net, at="x")[0], 400)
+        self.assertEqual(claim(claimed=net, at=0)[0], 400)
+
+        status, kind, body = fetch("result.html", claimed="9999", at=end)
+        self.assertEqual(status, 200)
+        # The browser must not run a saved page as part of the dashboard.
+        self.assertEqual(kind, "text/plain; charset=utf-8")
+        self.assertIn(b"<strong>Different</strong>", body)
+        self.assertIn(view["ledger"]["id"].encode(), body)
+        # The data decides the label. The address of the request cannot remove it.
+        self.assertIn(b"Synthetic demo data", body)
+        body = fetch("result.html", demo=1)[2]
+        self.assertIn(b"Synthetic demo data", body)
+        self.assertNotIn(b"Claim check", body)
+        with tempfile.TemporaryDirectory() as tmp:
+            own = self.app.audit_wallet(Path(tmp), wallet(tmp), None)["ledger"]
+        for params in ({}, {"demo": 1}):
+            query = urlencode({"id": own["key"], **params})
+            reply = Urllib().request(self.url + "/api/result.html?" + query)
+            self.assertNotIn(b"Synthetic", reply.body)
+        for path in ("claim", "result.html"):
+            reply = Urllib().request(self.url + f"/api/{path}?id=unknown&claimed=1")
+            self.assertEqual(reply.status, 410)
+
+        lines = view["audit"]["cash_by_market"]["lines"]
+        status, _, body = fetch("ledger", line="sells")
+        page = json.loads(body)
+        self.assertEqual(page["matched"], lines["sells"]["rows"])
+        self.assertEqual({r["counted_as"] for r in page["rows"]}, {"sells"})
+        [market] = view["audit"]["cash_by_market"]["markets"]
+        body = fetch("ledger.csv", market=market["condition_id"], line="buys")[2]
+        self.assertEqual(body.count(b"\n"), lines["buys"]["rows"] + 1)
+        self.assertEqual(json.loads(fetch("ledger", market="0xno")[2])["matched"], 0)
+        self.assertEqual(fetch("ledger", line="sales")[0], 400)
+        self.assertEqual(fetch("ledger.csv", line="sales")[0], 400)
+
+        # A client written for 0.3 sends the ledger ID. A claim needs the exact audit.
+        old = view["ledger"]["id"]
+        self.assertEqual(json.loads(fetch("ledger", id=old)[2]).get("total"), 5)
+        self.assertEqual(fetch("ledger.csv", id=old)[0], 200)
+        self.assertEqual(fetch("result.html", id=old)[0], 410)
+
+    def test_result_key_follows_the_audit(self):
+        # The rows stay the same when only a price changes, but the result does not.
+        from polywitness.wallet.verify import verified_snapshot
+
+        first = self.app.audit_wallet(self.app.demo_dir, self.app.example, None)["ledger"]
+
+        def repriced(*args, **kwargs):
+            receipt, rows = verified_snapshot(*args, **kwargs)
+            return dict(receipt, mark_to_market_net=5), rows
+
+        with patch("polywitness.web.server.verified_snapshot", side_effect=repriced):
+            second = self.app.audit_wallet(self.app.demo_dir, self.app.example, None)["ledger"]
+        self.assertEqual(first["id"], second["id"])
+        self.assertNotEqual(first["key"], second["key"])
+        self.assertNotEqual(self.app.ledgers.get(first["key"]).receipt["mark_to_market_net"], 5)
 
     def test_ledger_survives_later_audits(self):
         ledgers = Ledgers()
@@ -296,10 +374,10 @@ class LocalPage(unittest.TestCase):
             self.assertEqual(list(ledgers.saved), [made[2].id])
 
     def test_cached_audit_restores_its_ledger(self):
-        key = self.wait_for_audit()["ledger"]["id"]
+        key = self.wait_for_audit()["ledger"]["key"]
         self.assertIsNotNone(self.app.ledgers.get(key))
         self.app.ledgers.saved.clear()
-        self.assertEqual(self.wait_for_audit()["ledger"]["id"], key)
+        self.assertEqual(self.wait_for_audit()["ledger"]["key"], key)
         self.assertIsNotNone(self.app.ledgers.get(key))
 
     def test_full_cash_flow(self):
@@ -617,7 +695,10 @@ class LocalPage(unittest.TestCase):
             stamp = file.stat()
             file.write_bytes(b"[]\n ")
             os.utime(file, ns=(stamp.st_atime_ns, stamp.st_mtime_ns))
-            with patch("polywitness.web.server.manifest", return_value=original):
+            with (
+                patch("polywitness.web.server.manifest", return_value=original),
+                patch("polywitness.wallet.files.manifest", return_value=original),
+            ):
                 self.wait_for_audit()
             self.assertEqual(called.call_count, 14)
 

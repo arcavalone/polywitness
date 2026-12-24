@@ -56,21 +56,29 @@ def main(argv=None):
                 ),
             )
     wallet = commands.add_parser("wallet").add_subparsers(dest="action", required=True)
-    for action in ("collect", "summary", "verify", "ledger"):
+    for action in ("collect", "summary", "verify", "ledger", "report"):
         sub = wallet.add_parser(action)
         sub.add_argument("address", nargs="?")
         sub.add_argument("--demo", action="store_true")
-        if action == "verify":
+        if action in ("verify", "report"):
             sub.add_argument("--claimed-pnl", type=float)
             sub.add_argument(
                 "--claim-timestamp",
                 type=int,
                 help=f"Unix seconds for --claimed-pnl (1 through {MAX_CLOCK})",
             )
-            sub.add_argument("--out", type=Path)
+            sub.add_argument(
+                "--out",
+                type=Path,
+                required=action == "report",
+                help="Folder for both receipts."
+                if action == "verify"
+                else "HTML file to write or replace. It contains the wallet address.",
+            )
         if action == "ledger":
             sub.add_argument("--action", dest="kind", default="", metavar="ACTION")
             sub.add_argument("--search", default="", metavar="TEXT")
+            sub.add_argument("--market", default="", metavar="CONDITION_ID")
             sub.add_argument(
                 "--out", type=Path, required=True, help="CSV file to write or replace."
             )
@@ -252,17 +260,39 @@ def wallet_command(args, cfg):
                 claim_timestamp=args.claim_timestamp,
             )
             write(result, args.out or path)
-        elif args.action == "ledger":
+        elif args.action in ("ledger", "report"):
             from .tape.analyze import atomic
 
             if args.out.resolve().is_relative_to((home() / "wallets").resolve()):
                 raise ValueError("--out must be outside the saved wallet folders")
+            if args.action == "report":
+                from .wallet.page import page
+
+                result = verify(
+                    root,
+                    address,
+                    args.claimed_pnl,
+                    cfg["default_fee_rate"],
+                    claim_timestamp=args.claim_timestamp,
+                )
+                atomic(args.out, page(result, synthetic=args.demo))
+                print(
+                    render(
+                        dict(
+                            path=str(args.out),
+                            complete=result["complete"],
+                            marked_net=result["mark_to_market_net"],
+                            claim_check=result.get("claim_check"),
+                        )
+                    )
+                )
+                return 0
             receipt, activity = verified_snapshot(
                 root, address, default_fee_rate=cfg["default_fee_rate"]
             )
             complete = receipt["coverage"]["activity"]["complete"]
             ledger = Ledger(newest_first(activity), complete)
-            matched, data = ledger.csv(args.kind, args.search)
+            matched, data = ledger.csv(args.kind, args.search, args.market)
             atomic(args.out, data)
             result = dict(
                 ledger=ledger.id,

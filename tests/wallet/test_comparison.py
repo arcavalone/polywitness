@@ -133,6 +133,7 @@ class Comparison(unittest.TestCase):
                 receipt = verify(home, ADDRESS, 10, claim_timestamp=stamp)
                 self.assertTrue(receipt["complete"])
                 answers.append(receipt.pop("venue_estimate"))
+                receipt.pop("claim_check")
                 receipts.append(render(receipt))
             self.assertEqual(len(set(receipts)), 1)
             self.assertEqual(
@@ -372,6 +373,7 @@ class Comparison(unittest.TestCase):
             self.assertEqual([r["reason"] for r in late["reasons"]], ["claim_difference"])
             for result in (verified, late):
                 result.pop("venue_estimate")
+                result.pop("claim_check")
             self.assertEqual(render(verified), render(late))
             tool = Tools(home)
             args = dict(address=ADDRESS, claimed_pnl=10, claim_timestamp=end)

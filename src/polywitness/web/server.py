@@ -1,6 +1,4 @@
-import hashlib
 import json
-import stat
 import tempfile
 import threading
 import time
@@ -17,10 +15,14 @@ from ..http import RemoteError, request_deadline, time_left
 from ..tape.api import ROUTES, Handler, Server, send
 from ..tape.client import Client, Recording
 from ..tape.recorder import InvalidRecording
+from ..wallet.breakdown import Trace
+from ..wallet.claim import check
 from ..wallet.client import PolymarketClient
 from ..wallet.collector import directory, local_files
-from ..wallet.ledger import Ledger, newest_first
+from ..wallet.files import fingerprint_folder, manifest
+from ..wallet.ledger import audited
 from ..wallet.normalize import INVALID, normalize_address, numeric
+from ..wallet.page import page
 from ..wallet.report import render
 from ..wallet.verify import verified_snapshot
 
@@ -61,36 +63,6 @@ def cash_flow(newest):
     return {"points": points, "skipped": skipped}
 
 
-def manifest(folder):
-    """Include files created, replaced or removed during verification, even in recovery."""
-    entries = []
-    pending = [folder]
-    while pending:
-        for path in sorted(pending.pop().iterdir()):
-            info = path.stat(follow_symlinks=False)
-            if stat.S_ISDIR(info.st_mode) and not path.is_junction():
-                pending.append(path)
-            elif stat.S_ISREG(info.st_mode):
-                entries.append(
-                    (path, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns)
-                )
-            else:
-                raise ValueError("Expected regular wallet files")
-    return tuple(entries)
-
-
-def fingerprint_folder(folder):
-    # Windows permits edits that preserve both file size and last-write time.
-    before = manifest(folder)
-    hashes = []
-    for path, *_ in before:
-        with path.open("rb") as stream:
-            hashes.append(hashlib.file_digest(stream, "sha256").digest())
-    if before != manifest(folder):
-        return None
-    return before, tuple(hashes)
-
-
 class Ledgers:
     """Keep recent ledgers so every page and export comes from the audited rows."""
 
@@ -100,8 +72,8 @@ class Ledgers:
 
     def keep(self, ledger):
         with self.lock:
-            self.saved.pop(ledger.id, None)
-            self.saved[ledger.id] = ledger
+            self.saved.pop(ledger.key, None)
+            self.saved[ledger.key] = ledger
             rows = sum(len(item.rows) for item in self.saved.values())
             while len(self.saved) > 8 or (rows > LEDGER_ROWS and len(self.saved) > 1):
                 rows -= len(self.saved.popitem(last=False)[1].rows)
@@ -111,6 +83,12 @@ class Ledgers:
             if key in self.saved:
                 self.saved.move_to_end(key)
             return self.saved.get(key)
+
+    def rows(self, name):
+        """Find rows by key, or by the ledger ID that 0.3 returned for them."""
+        with self.lock:
+            same = [ledger for ledger in self.saved.values() if ledger.id == name]
+        return self.get(name) or (same[-1] if same else None)
 
 
 class WalletAudits:
@@ -178,7 +156,7 @@ class WalletAudits:
             or fee != app.fee
         ):
             return None
-        return fee, state, payload, view.get("ledger", {}).get("id")
+        return fee, state, payload, view.get("ledger", {}).get("key")
 
 
 class Dashboard:
@@ -219,15 +197,16 @@ class Dashboard:
         return self.audit_wallet(root, address, self.fee)
 
     def audit_wallet(self, root, address, fee):
-        receipt, activity = verified_snapshot(root, address, default_fee_rate=fee)
-        newest = newest_first(activity)
-        coverage = receipt.get("coverage", {}).get("activity", {})
-        ledger = Ledger(newest, coverage.get("complete"))
+        trace = Trace()
+        receipt, activity = verified_snapshot(root, address, default_fee_rate=fee, trace=trace)
+        newest, ledger = audited(receipt, activity, trace)
+        ledger.synthetic = self.demo or root == self.demo_dir
         self.ledgers.keep(ledger)
         return {
             "audit": receipt,
             "ledger": {
                 "id": ledger.id,
+                "key": ledger.key,
                 "actions": ledger.actions,
                 "complete": ledger.complete,
             },
@@ -315,7 +294,9 @@ class Page(Handler):
                 status, data = self.dispatch(app, url)
                 time_left()
                 if isinstance(data, bytes):
-                    result.set_result((status, data, "text/csv"))
+                    # The saved page is a download. Never render it on this origin.
+                    kind = "text/csv" if path.endswith(".csv") else "text/plain"
+                    result.set_result((status, data, kind))
                     return
                 text = (
                     render(data, strict=True)
@@ -367,17 +348,30 @@ class Page(Handler):
             if any(local_files(path)):
                 return 202, COMPUTING
             return 200, data
-        if url.path in ("/api/ledger", "/api/ledger.csv"):
-            ledger = app.ledgers.get(params.get("id"))
+        if url.path in ("/api/ledger", "/api/ledger.csv", "/api/claim", "/api/result.html"):
+            find = app.ledgers.rows if "/ledger" in url.path else app.ledgers.get
+            ledger = find(params.get("id"))
             if ledger is None:
                 return 410, {
                     "error": "These rows are no longer loaded. Inspect the wallet again.",
                     "reason": "ledger_gone",
                 }
-            action, search = params.get("action", ""), params.get("q", "")
+            if url.path in ("/api/claim", "/api/result.html"):
+                receipt = ledger.receipt
+                if "claimed" in params:
+                    when = int(params["at"]) if params.get("at") else None
+                    claim = check(receipt, params["claimed"], when)
+                    receipt = dict(receipt, claim_check=claim)
+                    if url.path == "/api/claim":
+                        return 200, claim
+                elif url.path == "/api/claim":
+                    raise ValueError("Enter a claimed amount.")
+                document = page(receipt, ledger=ledger.id, synthetic=ledger.synthetic)
+                return 200, document.encode()
+            chosen = [params.get(name, "") for name in ("action", "q", "market", "line")]
             if url.path.endswith(".csv"):
-                return 200, ledger.csv(action, search)[1]
-            return 200, ledger.page(int(params.get("offset", 0)), action, search)
+                return 200, ledger.csv(*chosen)[1]
+            return 200, ledger.page(int(params.get("offset", 0)), *chosen)
         route = url.path.removeprefix("/api/tape/")
         if url.path.startswith("/api/tape/") and route in ROUTES:
             source = app.sample if example or app.demo else app.tape

@@ -120,6 +120,7 @@ class Client(unittest.TestCase):
                 "get_book_at",
                 "list_markets",
                 "analyze_recording",
+                "get_saved_ledger",
             ],
         )
 

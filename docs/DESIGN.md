@@ -13,6 +13,8 @@ on hover and press without animation.
   At 850 CSS pixels or less, the Focus layout switches between Wallet, Tape and Activity.
   The tabs share the same data and preserve the selected time and ledger filter. Metric cards and dense rows reflow to give each
   amount room on one line. The full selected market name wraps under the picker.
+  The lines and markets behind a total are links that narrow the ledger, with a button beside it that clears
+  every filter. A claim check states its answer in words and disappears when the claim is edited.
 - **Type.** System sans-serif keeps labels legible and loads locally. Tabular
   numerals align amounts in tables and keep changing values steady. The cash-flow
   scale shows two decimal places. Terminal uses monospace for data, including

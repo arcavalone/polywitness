@@ -12,6 +12,8 @@ from polywitness.demo.generate import recording, wallet
 from polywitness.mcp.server import run
 from polywitness.mcp.tools import TOOLS, Tools
 from polywitness.tape.recorder import FORMAT_VERSION
+from polywitness.wallet.collector import directory, file_for
+from polywitness.wallet.verify import verified_snapshot
 from tests import FLAGS
 from tests.wallet.fakev2 import ADDRESS, SIBLING, Venue, position, reward
 
@@ -78,6 +80,68 @@ class Stdio(unittest.TestCase):
                 self.assertIn(named, text)
         self.assertFalse(tools.call("audit_wallet", dict(address=self.address))["isError"])
 
+    def test_saved_ledger(self):
+        tools = Tools(self.root)
+
+        def read(**args):
+            reply = tools.call("get_saved_ledger", dict(dict(address=self.address), **args))
+            text = reply["content"][0]["text"]
+            return text if reply["isError"] else json.loads(text)
+
+        with patch(
+            "polywitness.mcp.tools.verified_snapshot", wraps=verified_snapshot
+        ) as audits:
+            first = read(limit=2)
+            self.assertEqual([r["row"] for r in first["rows"]], [1, 2])
+            self.assertEqual((first["matched"], first["next_offset"]), (5, 2))
+            self.assertIs(first["history_complete"], True)
+            seen, offset = [], 0
+            while offset is not None:
+                page = read(limit=2, offset=offset, ledger=first["ledger"])
+                seen += [r["row"] for r in page["rows"]]
+                offset = page["next_offset"]
+            self.assertEqual(seen, [1, 2, 3, 4, 5])
+            self.assertEqual(audits.call_count, 1)
+            sales = read(line="sells")
+            self.assertEqual({r["side"] for r in sales["rows"]}, {"SELL"})
+            self.assertEqual({r["counted_as"] for r in sales["rows"]}, {"sells"})
+            self.assertEqual(read(market="0xno")["matched"], 0)
+            self.assertEqual(read(line="merges")["matched"], 0)
+            known = read(limit=1)["rows"][0]["condition_id"]
+            self.assertEqual(read(market=f" {known} ")["matched"], 5)
+            self.assertEqual(read(action="BUY", search="dry")["matched"], 1)
+            for bad, message in (
+                (dict(offset=2), "from the first page"),
+                (dict(limit=0), "limit from 1 to 200"),
+                (dict(limit=201), "limit from 1 to 200"),
+                (dict(offset="1"), "must be integers"),
+                (dict(search=5), "must be text"),
+                (dict(line="sales"), "use one of: "),
+                (dict(line="Buys"), "unknown line"),
+                (dict(ledger="old"), "Start again"),
+                (dict(address="0x" + "0" * 40), "collect"),
+            ):
+                with self.subTest(bad=bad):
+                    self.assertIn(message, read(**bad))
+            history = file_for(directory(self.root, self.address), "activity")
+            history.write_bytes(history.read_bytes() + b'{"type": "REWARD"}\n')
+            self.assertIn("Start again", read(offset=2, ledger=first["ledger"]))
+            self.assertIs(read()["history_complete"], False)
+            # The rows are the same, but the audit counts them differently.
+            first = read(limit=2)
+
+            def recount(*args, **kwargs):
+                receipt, rows = verified_snapshot(*args, **kwargs)
+                return dict(receipt, mark_value=1), rows
+
+            tools.saved = None
+            audits.side_effect = recount
+            again = read(limit=2)
+            self.assertEqual(again["ledger_id"], first["ledger_id"])
+            self.assertIn("Start again", read(offset=2, ledger=first["ledger"]))
+            with patch("polywitness.mcp.tools.fingerprint_folder", return_value=None):
+                self.assertIn("changing", read())
+
     def test_protocol(self):
         replies = self.send(
             [
@@ -94,11 +158,11 @@ class Stdio(unittest.TestCase):
         self.assertEqual(len(replies), 7)
         self.assertEqual(replies[0]["result"]["protocolVersion"], "2024-11-05")
         tools = replies[1]["result"]["tools"]
-        self.assertEqual(len(tools), 11)
+        self.assertEqual(len(tools), 12)
         self.assertEqual(
             {t["name"] for t in tools},
             set(
-                "get_wallet_summary get_positions get_closed_positions get_activity get_trades audit_wallet get_tape_health get_book get_book_at list_markets analyze_recording".split()
+                "get_wallet_summary get_positions get_closed_positions get_activity get_trades audit_wallet get_tape_health get_book get_book_at list_markets analyze_recording get_saved_ledger".split()
             ),
         )
         self.assertEqual([r["error"]["code"] for r in replies[2:4]], [-32700, -32601])

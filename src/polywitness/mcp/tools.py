@@ -3,11 +3,15 @@ import json
 from ..tape.analyze import analyze
 from ..tape.client import Recording
 from ..tape.recorder import InvalidRecording
+from ..wallet.breakdown import Trace
 from ..wallet.client import ENDPOINTS, PolymarketClient
+from ..wallet.collector import directory
 from ..wallet.comparison import MAX_CLOCK
+from ..wallet.files import fingerprint_folder
+from ..wallet.ledger import LEFT_OUT, LINES, PAGE_ROWS, audited
 from ..wallet.normalize import normalize_address
 from ..wallet.report import render
-from ..wallet.verify import verify
+from ..wallet.verify import verified_snapshot, verify
 
 
 def schema(name, description, required=(), **optional):
@@ -74,6 +78,24 @@ TOOLS.extend(
         ),
         schema("list_markets", "List tracked assets and market metadata."),
         schema("analyze_recording", "Analyze the configured offline recording."),
+        schema(
+            "get_saved_ledger",
+            "Read activity rows from the local snapshot, newest first. Each row names the "
+            "line of the audited total it was counted in as counted_as. For the next page, "
+            "pass next_offset as offset with the returned ledger, until it is null.",
+            ["address"],
+            offset={"type": "integer", "minimum": 0, "default": 0},
+            limit={"type": "integer", "minimum": 1, "maximum": PAGE_ROWS, "default": 50},
+            ledger={"type": "string", "description": "Required when offset is above 0."},
+            action={"type": "string", "description": "Such as BUY, SELL or REDEEM."},
+            search={"type": "string", "description": "Market, outcome, transaction or token."},
+            market={"type": "string", "description": "Condition ID of one market."},
+            line={
+                "type": "string",
+                "enum": LINES,
+                "description": f"Line of the total. {LEFT_OUT} means not counted.",
+            },
+        ),
     ]
 )
 ARGUMENTS = {tool["name"]: tool["inputSchema"]["properties"].keys() for tool in TOOLS}
@@ -91,6 +113,44 @@ class Tools:
         self.tape = tape
         self.fee = fee
         self.client = PolymarketClient()
+        self.saved = None
+
+    def saved_ledger(self, address):
+        """Audit once, then serve every page from it until a saved file changes."""
+        path = directory(self.root, address)
+        state = fingerprint_folder(path) if path.is_dir() else None
+        if self.saved and state and self.saved[0] == (path, state):
+            return self.saved[1]
+        trace = Trace()
+        receipt, activity = verified_snapshot(
+            self.root, address, default_fee_rate=self.fee, trace=trace
+        )
+        if state is None or state != fingerprint_folder(path):
+            raise ValueError("The saved files are changing. Try again after the collection.")
+        self.saved = (path, state), audited(receipt, activity, trace)[1]
+        return self.saved[1]
+
+    def ledger_page(self, args):
+        offset, limit = args.get("offset", 0), args.get("limit", 50)
+        if type(offset) is not int or type(limit) is not int or not 1 <= limit <= PAGE_ROWS:
+            raise ValueError(f"offset and limit must be integers, limit from 1 to {PAGE_ROWS}")
+        chosen = [args.get(name, "") for name in ("action", "search", "market", "line")]
+        if not all(isinstance(value, str) for value in chosen):
+            raise ValueError("action, search, market and line must be text")
+        if offset and "ledger" not in args:
+            raise ValueError("pass the ledger from the first page with offset")
+        ledger = self.saved_ledger(normalize_address(args["address"]))
+        if args.get("ledger", ledger.key) != ledger.key:
+            raise ValueError(
+                "The saved rows changed. Start again from offset 0 without ledger."
+            )
+        page = ledger.page(offset, *chosen, limit=limit)
+        following = offset + len(page["rows"])
+        page["ledger"] = ledger.key
+        page["ledger_id"] = page.pop("id")
+        page["next_offset"] = following if following < page["matched"] else None
+        page["history_complete"] = ledger.complete
+        return page
 
     def invoke(self, name, args):
         args = {} if args is None else args
@@ -111,6 +171,8 @@ class Tools:
                 self.fee,
                 claim_timestamp=args.get("claim_timestamp"),
             )
+        if name == "get_saved_ledger":
+            return self.ledger_page(args)
         if name == "get_wallet_summary":
             return self.client.summary(args["address"])
         if name in ROUTES or name == "analyze_recording":

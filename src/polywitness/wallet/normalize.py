@@ -35,6 +35,7 @@ def normalize(raw):
 
 MAX_AMOUNT = 1e15
 INVALID = (ValueError, TypeError, ArithmeticError, RecursionError)
+SHARE_INCREMENT = Decimal("0.000001")
 
 
 def numeric(value, maximum=MAX_AMOUNT, *, signed=False, exact=False):

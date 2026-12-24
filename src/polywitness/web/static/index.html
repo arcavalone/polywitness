@@ -49,13 +49,14 @@ section { background: var(--surface); border: 1px solid var(--line); border-radi
 .grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); gap: 6px; margin-top: 14px; }
 .grid[data-audit="yes"] {
   grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr) minmax(0, 1fr);
-  grid-template-areas: "tape wallet fills" "tape activity activity";
+  grid-template-areas: "tape wallet fills" "tape markets markets" "tape activity activity";
 }
 [data-audit="yes"] .wallet-panel { grid-area: wallet; }
 [data-audit="yes"] #tapePanel { grid-area: tape; }
 #fillPanel { grid-area: fills; }
 #activityPanel { grid-area: activity; }
-#activityPanel, #fillPanel { container: wallet / inline-size; }
+#marketPanel { grid-area: markets; }
+#activityPanel, #fillPanel, #marketPanel { container: wallet / inline-size; }
 .wallet-panel { container: wallet / inline-size; }
 form { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 12px; margin-top: 20px; }
 label { display: block; margin-bottom: 4px; font-weight: 600; }
@@ -117,7 +118,19 @@ th { color: var(--muted); font-weight: 600; }
 #find { grid-template-columns: auto minmax(0, 1fr) auto; gap: 8px; margin: 0; }
 #find > div { min-width: 0; }
 #find label { font-size: 13px; }
-#pager { margin-top: 10px; }
+#pager, #marketPager { margin-top: 10px; }
+.link { border: 0; background: none; color: var(--action); padding: 0; min-height: 24px; text-align: left; text-decoration: underline; overflow-wrap: anywhere; }
+.link:enabled:hover, .link:enabled:active { background: none; color: var(--action-hover); }
+#lines .sum td { font-weight: 700; }
+#lines td:last-child, #lines th:last-child { white-space: nowrap; }
+#markets { margin-top: 10px; }
+#claim { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 12px; margin-top: 8px; }
+#claim .line { grid-column: 1 / -1; justify-content: flex-start; }
+#claimResult:not(:empty) { border: 1px solid var(--line); border-left: 4px solid var(--action); padding: 8px 12px; margin-top: 10px; }
+#claimResult p + p { margin-top: 4px; }
+#verdict { font-weight: 700; color: var(--ink); font-size: 16px; }
+#scope { margin: 8px 0 0; }
+@container wallet (max-width: 22rem) { #claim { grid-template-columns: minmax(0, 1fr); } }
 #ledger :is(td, th):nth-child(-n + 4) { text-align: left; }
 #lookup { margin-top: 16px; }
 #lookup > div { min-width: 0; }
@@ -178,7 +191,7 @@ header { border-bottom: 1px solid var(--line); }
 @media (min-width: 851px) {
   .grid, h1 { font-family: Consolas, ui-monospace, monospace; }
   h2, h3, label, button, select, .tag { font-family: system-ui, sans-serif; }
-  .grid[data-audit="yes"] { grid-template-rows: min-content 1fr; }
+  .grid[data-audit="yes"] { grid-template-rows: min-content min-content 1fr; }
   .book { flex-direction: column; gap: 8px; }
   .book td, .book th { padding-block: 4px; }
   #lookup { gap: 6px; margin-top: 10px; }
@@ -194,9 +207,9 @@ header { border-bottom: 1px solid var(--line); }
 }
 @media (min-width: 851px) and (max-width: 1120px) {
   .grid[data-audit="yes"] {
-    grid-template-rows: auto 1fr auto;
+    grid-template-rows: auto 1fr auto auto;
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-    grid-template-areas: "tape wallet" "tape fills" "activity activity";
+    grid-template-areas: "tape wallet" "tape fills" "markets markets" "activity activity";
   }
 }
 @media (max-width: 850px) {
@@ -206,7 +219,8 @@ header { border-bottom: 1px solid var(--line); }
   .grid:not([data-panel="tape"]) #tapePanel,
   .grid:not([data-panel="wallet"]) .wallet-panel,
   .grid:not([data-panel="activity"]) #activityPanel,
-  .grid[data-panel="tape"] #fillPanel { display: none; }
+  .grid[data-panel="tape"] #fillPanel,
+  .grid:not([data-panel="wallet"]) #marketPanel { display: none; }
   #activityPanel { order: -1; }
   #panels { display: flex; margin-top: 14px; }
   #panels button { flex: 1; }
@@ -333,6 +347,21 @@ header { border-bottom: 1px solid var(--line); }
         <div class="metrics" id="numbers"></div>
         <p id="warning" class="warn notes"></p>
         <ul id="warnings" class="warn notes" aria-label="Audit warnings"></ul>
+        <div id="source">
+          <h3>Where the total comes from</h3>
+          <p class="notes" id="sourceNote"></p>
+          <div id="lines"></div>
+          <h3 id="claimTitle">Check a claimed result</h3>
+          <p class="notes" id="claimHelp"></p>
+          <form id="claim" aria-labelledby="claimTitle">
+            <div><label for="claimed">Claimed profit or loss (USDC)</label><input id="claimed" inputmode="text" autocomplete="off" spellcheck="false" placeholder="-1,250.00" aria-describedby="claimHelp claimMessage"></div>
+            <div><label for="claimTime">Time of the claim (UTC)</label><input id="claimTime" autocomplete="off" spellcheck="false" placeholder="YYYY-MM-DD HH:MM" aria-describedby="claimHelp claimMessage"></div>
+            <div class="line"><button type="submit">Compare</button><button type="button" id="save">Save result as a page</button></div>
+          </form>
+          <p class="notes" id="claimMessage" role="status"></p>
+          <div id="claimResult" class="notes" role="status"></div>
+          <p class="notes" id="pageNote"></p>
+        </div>
         <div id="detail">
           <h3>Cumulative trade cash flow · USDC</h3>
           <p class="notes" id="chartSummary"></p>
@@ -362,6 +391,14 @@ header { border-bottom: 1px solid var(--line); }
       </div>
       <div id="fees"></div>
     </section>
+    <section id="marketPanel" hidden>
+      <h2 id="marketTitle">Result by market</h2>
+      <p class="notes" id="marketNote" role="status"></p>
+      <div id="markets" role="region" aria-labelledby="marketTitle" tabindex="-1"></div>
+      <div class="line" id="marketPager" role="group" aria-label="Market pages" hidden>
+        <button type="button" id="marketsBack">Previous markets</button><button type="button" id="marketsNext">Next markets</button>
+      </div>
+    </section>
     <section id="activityPanel" hidden>
           <div class="line ledger-head">
             <h2 id="ledgerTitle">Activity ledger</h2>
@@ -372,6 +409,7 @@ header { border-bottom: 1px solid var(--line); }
             <div><label for="term">Search saved rows</label><input id="term" maxlength="200" autocomplete="off" spellcheck="false" placeholder="Market, outcome or transaction"></div>
             <button type="submit">Search</button>
           </form>
+          <div class="line notes" id="scope" hidden><span id="scopeLabel"></span><button type="button" id="everything" aria-describedby="scopeLabel">Show all rows</button></div>
           <p class="notes" role="status" id="matches"></p>
           <div class="scroll" id="ledger" role="region" aria-labelledby="ledgerTitle" tabindex="0"></div>
           <div class="line" id="pager" role="group" aria-label="Ledger pages" hidden>
@@ -426,7 +464,7 @@ for (const name of ['wallet', 'activity', 'tape']) {
 }
 
 function auditPanels(available) {
-  el('fillPanel').hidden = el('activityPanel').hidden = !available;
+  for (const id of ['fillPanel', 'activityPanel', 'marketPanel']) el(id).hidden = !available;
   el('activityTab').disabled = !available;
   el('board').setAttribute('data-audit', available ? 'yes' : 'no');
   if (!available && el('board').getAttribute('data-panel') === 'activity') choosePanel('wallet');
@@ -515,7 +553,7 @@ function table(id, headers, rows, empty, {reflow = false, numericFrom = 0} = {})
         label.setAttribute('aria-hidden', 'true');
         td.append(label);
       }
-      td.append(i < numericFrom ? node('span', value) : numberNode(value));
+      td.append(typeof value === 'object' ? value : i < numericFrom ? node('span', value) : numberNode(value));
       tr.append(td);
     });
     body.append(tr);
@@ -613,6 +651,203 @@ function showCashFlow(flow) {
   el('cashFill').setAttribute('points', '4,122 ' + coordinates + ' 476,122');
 }
 
+function link(label, action) {
+  const button = node('button', label);
+  button.type = 'button';
+  button.className = 'link';
+  button.onclick = action;
+  return button;
+}
+
+// The sign shows how each line enters the cash floor. Other cash stays outside it.
+const totalLines = [
+  ['sells', 'Sales', 1], ['payouts', 'Payouts', 1], ['merges', 'Merges', 1],
+  ['conversion_releases', 'Conversion releases', 1], ['buys', 'Purchases', -1], ['splits', 'Splits', -1]
+];
+const otherLines = {
+  rewards: 'Rewards', rebates: 'Rebates', fees: 'Separate fees', yield_income: 'Yield income',
+  referral_rewards: 'Referral rewards', tips_received: 'Tips received', deposits: 'Deposits', withdrawals: 'Withdrawals'
+};
+
+function showLines(a) {
+  const detail = a.cash_by_market;
+  el('source').hidden = !detail;
+  if (!detail) return;
+  const lines = detail.lines;
+  const rows = [], sums = [];
+  const add = (label, times, value, sum = false) => {
+    rows.push([label, times, num(value)]);
+    sums.push(sum);
+  };
+  const times = line => count.format(line.rows) + (line.inferred ? ' + ' + count.format(line.inferred) + ' inferred' : '');
+  for (const [key, label, sign] of totalLines) {
+    if (Object.hasOwn(lines, key)) add(link(label, () => follow({line: key, label})), times(lines[key]), sign * lines[key].cash);
+  }
+  add('Cash floor', '', a.floor_net, true);
+  add('Value of open shares', '', a.mark_value);
+  add('Marked net', '', a.mark_to_market_net, true);
+  for (const [key, line] of Object.entries(lines)) {
+    if (!Object.hasOwn(otherLines, key)) continue;
+    const label = otherLines[key] + ' (not in the total)';
+    add(link(label, () => follow({line: key, label})), times(line), line.cash);
+  }
+  if (detail.left_out_rows) {
+    const label = 'Rows left out';
+    rows.push([link(label, () => follow({line: 'left_out', label})), count.format(detail.left_out_rows), '']);
+    sums.push(false);
+  }
+  text('sourceNote', detail.agrees === false ? 'These lines do not add up to the totals. Do not rely on them.' :
+    'Choose a line to see its saved rows.' + (Object.values(lines).some(line => line.inferred) ?
+      ' An inferred payout comes from the combo feed and has no saved activity row.' : '') + (detail.uncovered ?
+      ' Some shares left the wallet without a recorded source.' : '') + (detail.balances_differ ?
+      ' The venue\'s balance for some shares differs from what the recorded activity leaves.' : ''));
+  const body = table('lines', ['Recorded cash', 'Rows', 'USDC'], rows, '', {numericFrom: 1});
+  sums.forEach((sum, i) => { if (sum) body.children[i].className = 'sum'; });
+}
+
+const marketRows = 25;
+let markets = null;
+
+function showMarkets(offset = 0) {
+  const all = markets.rows;
+  markets.offset = offset;
+  const shown = all.slice(offset, offset + marketRows);
+  text('marketNote', all.length ? 'Largest gains and losses first. ' + count.format(offset + 1) + ' to ' +
+    count.format(offset + shown.length) + ' of ' + count.format(all.length) +
+    '. Choose a market to see its saved rows.' + (markets.converted ?
+      ' Conversions move shares between the questions of one event, so read those markets together.' : '') : '');
+  table('markets', ['Market', 'Paid', 'Received', 'Cash', 'Open value', 'Result'], shown.map(m => [
+    m.condition_id ? link(m.label, () => follow({market: m.condition_id, label: m.label})) : m.label,
+    m.condition_id ? num(m.paid) : '', m.condition_id ? num(m.received) : '', num(m.cash),
+    !m.condition_id ? '' : !m.unpriced ? num(m.open_value) : m.open_value ? num(m.open_value) + ', some unpriced' : 'No price', num(m.net)
+  ]), 'No market cash in the saved activity.', {reflow: true, numericFrom: 1});
+  const back = el('marketsBack'), next = el('marketsNext');
+  const active = document.activeElement;
+  el('marketPager').hidden = all.length <= marketRows;
+  back.disabled = offset === 0;
+  next.disabled = offset + marketRows >= all.length;
+  if (active === back && back.disabled) next.focus();
+  if (active === next && next.disabled) back.focus();
+}
+el('marketsBack').onclick = () => showMarkets(Math.max(0, markets.offset - marketRows));
+el('marketsNext').onclick = () => showMarkets(markets.offset + marketRows);
+
+function loadMarkets(detail) {
+  const all = detail?.markets || [];
+  const titles = new Map();
+  for (const m of all) titles.set(m.title, (titles.get(m.title) || 0) + 1);
+  // Two markets can share a title, so show the ID where they do.
+  const rows = all.map(m => ({...m, label: (!m.title ? 'Unnamed market ' + m.condition_id :
+    titles.get(m.title) > 1 ? m.title + ' (' + m.condition_id + ')' : m.title) +
+    (m.left_out ? ' (' + count.format(m.left_out) + (m.left_out === 1 ? ' row' : ' rows') + ' left out)' : '') + (m.inferred ? ' (' + count.format(m.inferred) + ' inferred)' : '')}));
+  // Cash that belongs to no single market keeps its own row.
+  for (const item of detail?.other || []) {
+    const label = totalLines.find(([key]) => key === item.line)?.[1] || 'Other cash';
+    rows.push({label: label + (item.event_slug ? ' in ' + item.event_slug : '') + ', not assigned to one market', cash: item.cash, net: item.cash});
+  }
+  rows.sort((x, y) => Math.abs(y.net) - Math.abs(x.net));
+  markets = {rows, converted: rows.some(m => m.kind === 'converted')};
+  showMarkets();
+}
+
+const verdicts = {consistent: 'Consistent', different: 'Different', cannot_tell: 'Cannot tell'};
+let claimRequest = 0;
+let claimed = null;
+let comparing = false;
+
+function clearClaim() {
+  ++claimRequest;
+  claimed = null;
+  comparing = false;
+  el('claimResult').replaceChildren();
+  text('claimMessage', '');
+}
+
+// Accept what people paste: 2026-01-31 18:05, with optional seconds and a T, Z or UTC.
+function claimSeconds(value) {
+  const m = /^(\d{4})-(\d\d)-(\d\d)[ T](\d\d):(\d\d)(?::(\d\d))?(?:Z| ?UTC)?$/.exec(value);
+  if (!m) return null;
+  const [year, month, day, hour, minute, second] = m.slice(1).map(part => Number(part || 0));
+  const time = new Date(Date.UTC(year, month - 1, day, hour, minute, second));
+  const same = time.getUTCFullYear() === year && time.getUTCMonth() === month - 1 && time.getUTCDate() === day &&
+    time.getUTCHours() === hour && time.getUTCMinutes() === minute && time.getUTCSeconds() === second;
+  return same && time.getTime() > 0 && time.getTime() <= maxReceiveTime ? time.getTime() / 1000 : null;
+}
+
+function showClaim(answer) {
+  const verdict = node('p', lookup(verdicts, answer.verdict, 'Cannot tell'));
+  verdict.id = 'verdict';
+  const said = 'Claimed ' + num(answer.claimed_pnl) + ' USDC' + (answer.claim_timestamp ? ' at ' +
+    utc(answer.claim_timestamp * 1000).slice(0, 19) + ' UTC' : '') + '. ';
+  const parts = [verdict, node('p', said + answer.message)];
+  if (answer.difference !== null) {
+    parts.push(node('p', 'Marked net less the claim is ' + num(answer.difference) + ' USDC. Possible results at that time run from ' +
+      num(answer.lowest) + ' to ' + num(answer.highest) + ' USDC.'));
+  }
+  parts.push(...(answer.notes || []).map(note => node('p', note)));
+  el('claimResult').replaceChildren(...parts);
+}
+
+el('claim').onsubmit = async event => {
+  event.preventDefault();
+  if (!ledger?.key) return;
+  clearClaim();
+  // A comma may only group thousands. Reading 1,25 as 125 would check another claim.
+  const typed = el('claimed').value.trim().replace(/^([+-]?)\$/, '$1');
+  const amountText = /^[+-]?([1-9]\d{0,2}(,\d{3})+|\d*)(\.\d*)?$/.test(typed) ? typed.replaceAll(',', '') : '';
+  const timeText = el('claimTime').value.trim();
+  if (num(amountText) === unavailable) {
+    text('claimMessage', 'Enter the claimed amount as a number, such as -1,250.00.');
+    return;
+  }
+  const at = timeText ? claimSeconds(timeText) : '';
+  if (at === null) {
+    text('claimMessage', 'Enter the time as YYYY-MM-DD HH:MM in UTC.');
+    return;
+  }
+  const request = claimRequest;
+  text('claimMessage', 'Comparing…');
+  comparing = true;
+  try {
+    const answer = await get('claim', {id: ledger.key, claimed: amountText, at});
+    if (request !== claimRequest) return;
+    claimed = {claimed: amountText, at};
+    text('claimMessage', '');
+    showClaim(answer);
+  } catch (error) {
+    if (request === claimRequest) text('claimMessage', error.message);
+  } finally {
+    if (request === claimRequest) comparing = false;
+  }
+};
+// A verdict must not stay beside an amount or time that was edited after it.
+for (const id of ['claimed', 'claimTime']) el(id).oninput = clearClaim;
+
+function download(file, name) {
+  const target = document.createElement('a');
+  target.href = URL.createObjectURL(file);
+  target.download = name;
+  target.click();
+  setTimeout(() => URL.revokeObjectURL(target.href), 60000);
+}
+
+el('save').onclick = async () => {
+  if (!ledger?.key || ledger.savingPage || comparing) return;
+  const source = ledger;
+  const sent = claimed;
+  source.savingPage = true;
+  try {
+    const file = await get('result.html', {id: source.key, ...claimed}, {}, response => response.blob());
+    // A page for a claim that has since been changed would not match the screen.
+    if (source === ledger && sent !== claimed) text('claimMessage', 'The page was not saved because the claim changed.');
+    else if (source === ledger) download(file, 'polywitness-result-' + source.id.slice(0, 12) + '.html');
+  } catch (error) {
+    if (source === ledger) text('claimMessage', 'The page was not saved. ' + error.message);
+  } finally {
+    source.savingPage = false;
+  }
+};
+
 function showWallet(data) {
   const a = data.audit;
   const stats = data.summary?.stats;
@@ -640,8 +875,18 @@ function showWallet(data) {
   }));
   showWarnings(data);
   auditPanels(Boolean(a));
+  clearClaim();
+  el('source').hidden = !a;
   if (!a) return;
 
+  showLines(a);
+  loadMarkets(a.cash_by_market);
+  el('claimed').value = '';
+  el('claimTime').value = '';
+  text('pageNote', a.address ? 'The saved page shows the audited address, ' + a.address + '.' : '');
+  const end = utc((a.coverage?.activity?.end ?? NaN) * 1000).slice(0, 19);
+  text('claimHelp', 'Compares the marked net with an amount someone reported.' + (end ? ' This snapshot ends at ' + end +
+    ' UTC. A later claim needs a new collection.' : ''));
   showCashFlow(data.cash_flow);
   const share = a.posture?.maker?.dollar_share;
   const valid = Number.isFinite(share) && share >= 0 && share <= 1;
@@ -660,7 +905,7 @@ function showWallet(data) {
     [role, Number.isFinite(fills) ? count.format(fills) : unavailable, ...numbers]) : [];
   table('fees', ['Role', 'Count', 'Count %', 'USDC', 'Dollar %'], fees,
     'No fills with a visible fee classification.', {reflow: true, numericFrom: 1});
-  ledger = {id: data.ledger?.id, complete: data.ledger?.complete, action: '', q: ''};
+  ledger = {id: data.ledger?.id, key: data.ledger?.key || data.ledger?.id, complete: data.ledger?.complete, action: '', q: ''};
   ++ledgerRequest;
   el('action').replaceChildren(...['', ...(data.ledger?.actions || [])].map(action => {
     const option = node('option', action || 'All actions');
@@ -668,6 +913,7 @@ function showWallet(data) {
     return option;
   }));
   el('term').value = '';
+  showScope();
   for (const id of ['action', 'term', 'export']) el(id).disabled = !data.activity_count;
   showRows({rows: data.activity, offset: 0, matched: data.activity_count, total: data.activity_count});
 }
@@ -678,7 +924,7 @@ let ledgerRequest = 0;
 
 function showRows({rows, offset, matched, total}) {
   ledger.offset = offset;
-  const filtered = ledger.action || ledger.q;
+  const filtered = ledger.action || ledger.q || ledger.scope;
   const range = matched > pageRows ? 'Rows ' + count.format(offset + 1) + ' to ' +
     count.format(offset + rows.length) + ' of ' : '';
   text('matches', !total ? '' : range + count.format(matched) +
@@ -701,18 +947,50 @@ function renderLedger(rows, empty) {
   el('ledger').scrollTop = 0;
   table('ledger', ['Date and time (UTC)', 'Action', 'Market', 'Outcome', 'Shares', 'Price', 'USDC'], rows.map(r => [
     (Number.isSafeInteger(r.timestamp) && utc(r.timestamp * 1000).slice(0, 19)) || unavailable,
-    r.side || r.type || unavailable, r.title || unavailable, r.outcome || unavailable,
+    (r.side || r.type || unavailable) + (r.counted_as === 'left_out' ? ' (left out)' :
+      Object.hasOwn(otherLines, r.counted_as || '') ? ' (not in the total)' : ''), r.title || unavailable, r.outcome || unavailable,
     num(r.size, exact), num(r.price, exact), num(r.usdc_size, exact)
   ]), empty, {reflow: true, numericFrom: 4});
 }
 
+// A total or a market narrows the ledger. Other filters start over, so its rows are all there.
+const scoped = source => source.scope ? {[source.scope.market ? 'market' : 'line']: source.scope.market || source.scope.line} : {};
+
+function showScope() {
+  el('scope').hidden = !ledger?.scope;
+  text('scopeLabel', ledger?.scope ? 'Only ' + ledger.scope.label : '');
+}
+
+function follow(scope) {
+  if (!ledger?.key) return;
+  ledger.scope = scope;
+  ledger.action = ledger.q = '';
+  el('action').value = '';
+  el('term').value = '';
+  showScope();
+  choosePanel('activity');
+  el('ledgerTitle').scrollIntoView?.({block: 'start'});
+  el('everything').focus?.();
+  return loadRows(0);
+}
+el('everything').onclick = () => {
+  if (!ledger) return;
+  ledger.scope = null;
+  ledger.action = ledger.q = '';
+  el('action').value = '';
+  el('term').value = '';
+  showScope();
+  el('term').focus();
+  return loadRows(0);
+};
+
 async function loadRows(offset) {
-  if (!ledger?.id) return;
+  if (!ledger?.key) return;
   const source = ledger;
   const request = ++ledgerRequest;
   source.loading = true;
   try {
-    const page = await get('ledger', {id: source.id, offset, action: source.action, q: source.q});
+    const page = await get('ledger', {id: source.key, offset, action: source.action, q: source.q, ...scoped(source)});
     if (request === ledgerRequest) showRows(page);
   } catch (error) {
     if (request !== ledgerRequest) return;
@@ -744,19 +1022,16 @@ el('find').onsubmit = event => {
 el('newer').onclick = () => turnPage(-pageRows);
 el('older').onclick = () => turnPage(pageRows);
 el('export').onclick = async () => {
-  if (!ledger?.id) return;
+  if (!ledger?.key) return;
   const source = ledger;
-  const {id, action, q} = source;
+  const {key, action, q} = source;
+  const only = scoped(source);
   if (source.saving) return;
   source.saving = true;
   try {
-    const file = await get('ledger.csv', {id, action, q}, {}, response => response.blob());
+    const file = await get('ledger.csv', {id: key, action, q, ...only}, {}, response => response.blob());
     if (source !== ledger) return;
-    const link = document.createElement('a');
-    link.href = URL.createObjectURL(file);
-    link.download = 'polywitness-ledger-' + id.slice(0, 12) + '.csv';
-    link.click();
-    setTimeout(() => URL.revokeObjectURL(link.href), 60000);
+    download(file, 'polywitness-ledger-' + source.id.slice(0, 12) + '.csv');
   } catch (error) {
     if (source === ledger) text('matches', 'The CSV was not saved. ' + error.message);
   } finally {
@@ -1126,6 +1401,7 @@ function beginInspection(demo) {
   pendingBook = 0;
   ledger = null;
   ++ledgerRequest;
+  clearClaim();
   el('assets').replaceChildren();
   el('inspector').hidden = true;
   el('emptyTape').hidden = false;

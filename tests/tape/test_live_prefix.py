@@ -6,6 +6,7 @@ bytes cut at the boundary the reader captured.
 
 import gzip
 import io
+import os
 import shutil
 import tempfile
 import time
@@ -34,6 +35,12 @@ T = 100
 
 def mark(t):
     return dict(v=FORMAT_VERSION, t=t, type="watermark")
+
+
+def later(path):
+    """Two writes in one tick of a coarse clock would leave the same stamp."""
+    info = path.stat()
+    os.utime(path, ns=(info.st_atime_ns, info.st_mtime_ns + 1_000_000_000))
 
 
 def checkpoint(t, session="s", bids=None):
@@ -441,6 +448,7 @@ class Lookups(Base):
                     changed = data.replace(b'"start":150', b'"start": 50')
                     with self.following.open("r+b") as stream:
                         stream.write(changed + (encode(mark(HOUR + 9)) if grow else b""))
+                    later(self.following)
 
                 answer, attempts = self.change_during_reconstruct(rewrite)
                 self.assertEqual(attempts, 2)
@@ -803,6 +811,7 @@ class Lookups(Base):
                 changed.append(True)
                 with self.following.open("r+b") as stream:
                     stream.write(data.replace(b"disk_floor", b"recovered!"))
+                later(self.following)
 
         reader = Replay(self.root, index_mode="off")
         with (

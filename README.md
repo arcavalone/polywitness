@@ -6,7 +6,7 @@
 
 Polywitness records a public Polymarket order book and reconciles public wallet activity. Use it to ask what depth was visible at a particular receive time, or how much of a wallet's result depends on open inventory. All services are read-only. No account credentials are needed.
 
-![Dashboard in dark mode with the order book, wallet results, fills and activity ledger side by side](https://github.com/arcavalone/polywitness/raw/main/docs/images/dashboard.png)
+![Dashboard in dark mode with the order book beside the wallet result, the cash behind it, a claim check, results by market and the activity ledger](https://github.com/arcavalone/polywitness/raw/main/docs/images/dashboard.png)
 
 *The built-in demo. All data shown is synthetic.*
 
@@ -62,9 +62,29 @@ Gamma discovery ---> WebSocket shards ---> ordered worker ---> memory ring
 Public wallet APIs ---> collector ---> snapshots + audit ---> CLI / MCP / dashboard 8710
 ```
 
-The dashboard polls the tape server from a separate process. Recording playback works without a running feed. The dashboard sends the wallet address in a request header and stores no address in the browser. Looking up an address without a local snapshot requests its public summary. Collection runs only from the CLI.
+The dashboard polls the tape server from a separate process. Recording playback works without a running feed. The dashboard sends the wallet address in a request header and stores no address in the browser. A result page that you save does contain the address. Looking up an address without a local snapshot requests its public summary. Collection runs only from the CLI.
 
 A large local audit may take longer than a dashboard request. The wallet route replies with HTTP 202 while the audit runs, and the page retries automatically. Marked net leads the local results and carries a notice when the estimate is incomplete. The cash-flow chart uses recorded buys and sells from the full saved activity, including trades older than the ledger rows on screen. The ledger opens on the newest 200 rows with UTC times. Page back to the first saved row, choose an action, or search every row by market, outcome, transaction, condition or token. **Download CSV** saves the rows that match, up to the whole history. If a very large download times out, use `polywitness wallet ledger`. Import the token column as text, because a spreadsheet can round long numbers. The dashboard rechecks the wallet folder and fee setting before reusing a response. Pages and downloads come from the rows read for the audit on screen, so a collection running at the same time cannot mix two histories. If those rows have left memory, the page asks you to inspect the wallet again. The dashboard keeps up to eight recent responses in memory, with at most two local audit workers and one computation per folder.
+
+### Explain a result
+
+**Where the total comes from** lists each kind of recorded cash, the cash floor, the value of open shares and the marked net. Choose a line to see the saved rows behind it. Rewards, rebates and similar cash are listed apart because no total includes them, and so are rows the audit left out.
+
+**Result by market** splits the marked net by market. Choose a market to see its rows. Cash released by a conversion belongs to a whole event, so it has its own line.
+
+**Check a claimed result** compares the marked net with an amount someone reported at a given time.
+
+| Answer | Meaning |
+|---|---|
+| Consistent | The claim matches the marked net within the audit tolerance. Open shares count at the prices saved when the wallet was collected, so a match does not show what they were worth at the time of the claim. |
+| Different | No price from 0 to 1 USDC for the open shares could produce the claim. |
+| Cannot tell | The audit is incomplete or raised a warning, a price or time is missing, shares left without a recorded source, the venue's balance does not match the recorded activity, the claim has no time or is later than the snapshot, the wallet was active or a converted balance changed after the claim, or the claim does not match but some share prices could explain it. |
+
+A claim can be earlier than the end of the snapshot if the wallet had no recorded activity in between. The check covers recorded cash and shares. It says nothing about who made the claim or how they calculated it.
+
+**Save result as a page** writes one HTML file with the totals, markets, claim check, data time, coverage and warnings. It holds no scripts and loads nothing. It shows the wallet address, and anyone can edit a saved page, so treat one from someone else as a claim too.
+
+### Replay a book
 
 Choose an outcome to see its book. Leave the receive time blank for the latest book, or enter whole Unix milliseconds for a historical lookup. The page displays receive times in UTC and shows a range when both bounds are already known. A failed tape refresh clears the old book and leaves wallet messages visible. Drag the replay slider to move through a recording when both bounds are known. The dashboard follows the system light or dark setting until you choose Light or Dark for the open page. [Design notes](https://github.com/arcavalone/polywitness/blob/main/docs/DESIGN.md)
 
@@ -79,7 +99,8 @@ Use `polywitness --config path.toml` before a subcommand to choose settings. See
 | `polywitness wallet summary ADDRESS` | Fetch the profile, market count, ranks, top 25 positions by value and v2 PnL series. |
 | `polywitness wallet collect ADDRESS [--max-pages N] [--page-size N]` | Resume activity and trades by cursor. Each history defaults to 1,000 new pages per call and 1,000 rows per page (range 1–1,000). The head check and position snapshots have separate limits. |
 | `polywitness wallet verify ADDRESS [--claimed-pnl USD] [--claim-timestamp SECONDS] [--out DIR]` | Check the saved files offline. Each difference is reconstructed value minus claim. Excluded combos, converted events and unsupported conditions leave the mark incomplete. Only a difference beyond the audit tolerance on a complete snapshot with a complete mark adds `claim_difference`. |
-| `polywitness wallet ledger ADDRESS --out FILE [--action ACTION] [--search TEXT]` | Write the saved activity to a CSV file, newest first. Every row carries a ledger ID and whether the history is complete. The address is not written as a column. |
+| `polywitness wallet report ADDRESS --out FILE [--claimed-pnl USD] [--claim-timestamp SECONDS]` | Save the result as one HTML page, with a claim check if you pass a claim. The page shows the address. |
+| `polywitness wallet ledger ADDRESS --out FILE [--action ACTION] [--search TEXT] [--market CONDITION_ID]` | Write the saved activity to a CSV file, newest first. Every row carries a ledger ID and whether the history is complete. The address is not written as a column. |
 | `polywitness mcp [--tape-url URL \| --recording DIR]` | Start the stdio tool server. |
 | `polywitness dash [--demo \| --tape-url URL \| --recording DIR]` | Serve the local dashboard. Use **Load demo** to explore synthetic data. |
 
@@ -162,8 +183,9 @@ Collecting a complete folder starts two fresh histories. Each prior history stay
 - Conversions are accounted per event using the cash on activity rows and the venue's open and closed position rows. Failed events are excluded and listed with their checks. If a conversion lacks a condition, slug, event record or certified inputs, its scope is unknown and the reconstructed wallet totals are unusable.
 - Combo positions are accounted per token. The audit uses main-feed trade cash, checks redemptions against the combo feed and counts each payout once. See the share test and mark rules below.
 - For converted wallets, the reconstructed total can differ materially from the venue even when all conservation checks pass. The venue's `user-stats` figure `position_pnl` excludes rewards, rebates and yield. Use it as a reference only. Agreement cannot certify an audit, and the venue's per-position results are not comparable inside converted events.
-- Only the command line and MCP server accept a claim. To compare a saved summary, pass its `stats.all_time_pnl.position_pnl` as `--claimed-pnl` and the corresponding `timestamp` as `--claim-timestamp` in Unix seconds. The MCP `audit_wallet` arguments are `claimed_pnl` and `claim_timestamp`. The receipt flags events after either cutoff. An event time cannot establish when a price was sampled.
-- When you supply a claim, `claim_differs` is true if the marked estimate differs beyond tolerance on a complete snapshot with a complete mark. That difference appears as `claim_difference` in `reasons`. `incomplete_walk_warning` tracks other reasons, including an invalid claim value.
+- The dashboard, command line and MCP server accept a claim. To compare a saved summary, pass its `stats.all_time_pnl.position_pnl` as `--claimed-pnl` and the corresponding `timestamp` as `--claim-timestamp` in Unix seconds. The MCP `audit_wallet` arguments are `claimed_pnl` and `claim_timestamp`. The receipt flags events after either cutoff. An event time cannot establish when a price was sampled.
+- `cash_by_market` splits the marked net by market and lists the cash behind each line. `agrees` is false if a line or the markets do not add up to the audited totals. `inferred` counts payouts that only the combo feed shows, which have no saved activity row. `uncovered` counts holdings that sold, merged or redeemed more shares than they had received by then, and `balances_differ` counts tokens where the venue's balance does not match.
+- When you supply a claim, `claim_check` holds a verdict of `consistent`, `different` or `cannot_tell`. When it cannot tell, `reason` names the obstacle. The range of possible results is given once the data can be compared. It accounts for the claim time and the unknown prices of open shares. `claim_differs` is true if the marked estimate differs beyond tolerance on a complete snapshot with a complete mark. That difference appears as `claim_difference` in `reasons`. `incomplete_walk_warning` tracks other reasons, including an invalid claim value.
 - The experimental `venue_estimate` uses reported position PnL, an inferred conversion settlement adjustment and resolved combo payouts less entry costs. Its `basis` field explains why it cannot confirm a claim. The allocation rule was developed using very few wallets, and its general accuracy is unconfirmed. Fee treatment and event membership can differ from the venue. The estimate is withheld for late events, unknown clocks or unsupported data. Only matching cutoffs permit a direct estimate-to-claim difference. Existing cash totals and claim warnings remain independent.
 - Explicit fees, rebates, rewards, deposits, withdrawals, yield, referral rewards and incoming tips appear outside every net. Other tips, `MIGRATION`, `DIRECTIONAL_SPLIT`, `DIRECTIONAL_MERGE`, `THRESHOLD_COMPOSE`, `THRESHOLD_DECOMPOSE` and unknown types trigger a warning and exclude position rows on the affected condition. A row without a condition is excluded individually.
 - For ordinary lots, open positions supply labels and prices. In either position snapshot, a token seen again at a strictly later change time replaces its earlier row. Other repeats stop the snapshot. A row that appears behind the cursor or is silently omitted can be missed. Inactive markets and holdings below 0.1 share are absent from the position feed. In each case the audit uses the market price when available, otherwise it reports unpriced shares and sets `mark_incomplete`.
@@ -224,6 +246,8 @@ In the local WebSocket tests, 13 subscriptions split across two connections, wit
 Install the console script in a location the client can run. Use the same data directory as the collector. Wallet audits require a local snapshot. Tape queries require a source, and recording analysis requires a directory.
 
 The wallet page tools `get_activity`, `get_trades`, `get_positions` and `get_closed_positions` accept `address`, optional `limit` (50 by default, capped at 200) and optional `cursor`. Pass the returned `next_cursor` back as `cursor` until it is null. Position pages show the oldest changes first. These tools return venue rows, including their `proxy_wallet`, without the collector’s wallet filter or pinned end.
+
+`get_saved_ledger` reads the audited rows of a local snapshot, newest first. It accepts `address`, `limit` (capped at 200), and the filters `action`, `search`, `market` (a condition ID) and `line` (a name from `cash_by_market.lines` such as `buys`, `sells` or `payouts`, or `left_out`). Each row names the line that counted it in `counted_as`. To read on, pass the returned `next_offset` as `offset` together with the returned `ledger`, and repeat the same filters. If the audit has changed since the first page, the tool asks you to start again.
 
 ### Claude Desktop
 

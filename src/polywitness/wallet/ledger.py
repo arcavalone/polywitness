@@ -9,6 +9,10 @@ from datetime import datetime, timedelta
 from sys import intern
 
 from ..http import time_left
+from .breakdown import NET_LINES
+from .forensics import SEPARATE_CASH
+from .normalize import condition
+from .report import render
 
 FIELDS = (
     "timestamp",
@@ -44,6 +48,9 @@ COLUMNS = (
     "ledger",
     "history_complete",
 )
+CONDITION = FIELDS.index("condition_id")
+LEFT_OUT = "left_out"
+LINES = [*NET_LINES, "rewards", "rebates", "fees", *SEPARATE_CASH.values(), LEFT_OUT]
 PAGE_ROWS = 200
 EPOCH = datetime(1970, 1, 1)
 MAX_SEARCH = 200
@@ -86,11 +93,26 @@ def cell(value):
     return str(value)
 
 
+def audited(receipt, activity, trace):
+    """Build the ledger for one audit, with the line each row was counted in."""
+    newest = newest_first(activity)
+    lines = {id(row): line for row, line in zip(activity, trace.counted)}
+    complete = receipt.get("coverage", {}).get("activity", {}).get("complete")
+    ledger = Ledger(newest, complete, [lines.get(id(row)) for row in newest])
+    # The same rows can be audited again with other prices or another fee rate, or be
+    # counted differently. The key names this audit.
+    ledger.key = hashlib.sha256(ledger.id.encode() + render(receipt).encode()).hexdigest()[:32]
+    ledger.receipt = {k: v for k, v in receipt.items() if k != "ledger"}
+    return newest, ledger
+
+
 class Ledger:
     """Rows are numbered from 1 for the newest. The ID covers their content and order."""
 
-    def __init__(self, newest, complete):
+    def __init__(self, newest, complete, counted=None):
+        """The audit names the line each row was counted in, or None if it was left out."""
         self.complete = bool(complete)
+        self.counted = counted
         self.rows = []
         digest = hashlib.sha256(json.dumps([FIELDS, self.complete]).encode())
         actions = {}
@@ -99,21 +121,40 @@ class Ledger:
             self.rows.append(row)
             digest.update(json.dumps(row).encode() + b"\n")
             actions[self.action(row)] = None
-        self.id = digest.hexdigest()[:32]
+        self.id = self.key = digest.hexdigest()[:32]
+        self.receipt = {}
+        self.synthetic = False
+        self.recent = None
         self.actions = sorted(filter(None, actions))
 
     @staticmethod
     def action(row):
         return str(row[2] or row[1] or "")
 
-    def select(self, action="", search=""):
+    def narrow(self, market, line):
+        """Keep the rows of one market and of one line of the audited total."""
+        if line and self.counted is None:
+            raise ValueError("these rows were loaded without an audit")
+        if line and line not in LINES:
+            raise ValueError(f"unknown line {line!r}, use one of: {', '.join(LINES)}")
+        market = condition(market.strip())
+        return (
+            (i, row)
+            for i, row in enumerate(self.rows)
+            if (not market or condition(row[CONDITION]) == market)
+            and (not line or (self.counted[i] or LEFT_OUT) == line)
+        )
+
+    def select(self, action="", search="", market="", line=""):
         """Return the positions of matching rows, newest first."""
         if len(search) > MAX_SEARCH:
             raise ValueError(f"search text is limited to {MAX_SEARCH} characters")
+        if self.recent and self.recent[0] == (action, search, market, line):
+            return self.recent[1]
         wanted = search.strip().casefold()
-        return [
+        matches = [
             i
-            for i, row in enumerate(self.rows)
+            for i, row in self.narrow(market, line)
             if (not action or self.action(row) == action)
             and (
                 not wanted
@@ -123,28 +164,35 @@ class Ledger:
                 )
             )
         ]
+        # Paging asks for the same rows again and again.
+        self.recent = (action, search, market, line), matches
+        return matches
 
-    def page(self, offset=0, action="", search=""):
+    def page(self, offset=0, action="", search="", market="", line="", limit=PAGE_ROWS):
         if offset < 0:
             raise ValueError("offset must not be negative")
-        matches = self.select(action, search)
+        matches = self.select(action, search, market, line)
         return dict(
             id=self.id,
             total=len(self.rows),
             matched=len(matches),
             offset=offset,
             rows=[
-                dict(zip(FIELDS, self.rows[i]), row=i + 1)
-                for i in matches[offset : offset + PAGE_ROWS]
+                dict(
+                    zip(FIELDS, self.rows[i]),
+                    row=i + 1,
+                    **({"counted_as": self.counted[i] or LEFT_OUT} if self.counted else {}),
+                )
+                for i in matches[offset : offset + limit]
             ],
         )
 
-    def csv(self, action="", search=""):
+    def csv(self, action="", search="", market="", line=""):
         out = io.StringIO()
         writer = csv.writer(out, lineterminator="\r\n")
         writer.writerow(COLUMNS)
         tail = (self.id, "yes" if self.complete else "no")
-        matches = self.select(action, search)
+        matches = self.select(action, search, market, line)
         for written, i in enumerate(matches):
             if written % 4096 == 0:
                 time_left()  # An expired request must not keep working.

@@ -18,6 +18,7 @@ class ConversionAudit:
     cash: Counter = field(default_factory=Counter)
     trades: list = field(default_factory=list)
     winners: set = field(default_factory=set)
+    booked: list = field(default_factory=list)
 
 
 def slug_of(row):
@@ -135,6 +136,7 @@ def check_event(slug, event, conversions, rows, positions, conflicts, outside, i
     unsupported = []
     winners = set()
     trades = []
+    booked = [(r, "conversion_releases", None) for r in conversions]
     for row in rows:
         cid, kind = row["condition_id"], row["type"]
         if cid in inactive:
@@ -148,7 +150,9 @@ def check_event(slug, event, conversions, rows, positions, conflicts, outside, i
         if kind in ("SPLIT", "MERGE"):
             for index in (0, 1):
                 flow[cid, index] += size if kind == "SPLIT" else -size
-            cash["splits" if kind == "SPLIT" else "merges"] += value
+            line = "splits" if kind == "SPLIT" else "merges"
+            cash[line] += value
+            booked.append((row, line, cid))
         elif kind in ("TRADE", "REDEEM"):
             index = outcome(row)
             side = row.get("side")
@@ -158,11 +162,14 @@ def check_event(slug, event, conversions, rows, positions, conflicts, outside, i
             if kind == "REDEEM":
                 flow[cid, index] -= size
                 cash["payouts"] += value
+                booked.append((row, "payouts", cid))
                 if value > 0:
                     winners.add((cid, ("Yes", "No")[index]))
             else:
                 flow[cid, index] += size if side == "BUY" else -size
-                cash["buys" if side == "BUY" else "sells"] += value
+                line = "buys" if side == "BUY" else "sells"
+                cash[line] += value
+                booked.append((row, line, cid))
                 trades.append(row)
         else:
             unsupported.append((cid, kind))
@@ -237,7 +244,7 @@ def check_event(slug, event, conversions, rows, positions, conflicts, outside, i
         checks=checks,
         tokens=tokens,
     )
-    return record, cash, trades, winners
+    return record, cash, trades, winners, booked
 
 
 def valid_event(event):
@@ -299,7 +306,7 @@ def reconcile(conversions, events, rows, positions, invalid, certified, combos, 
         outside = named[slug] - {condition(m["conditionId"]) for m in event["markets"]}
         activity = list(chain.from_iterable(by_condition[cid] for cid in scope))
         held = chain.from_iterable(by_position[cid] for cid in scope)
-        record, cash, trades, winners = check_event(
+        record, cash, trades, winners, booked = check_event(
             slug,
             event,
             group,
@@ -327,4 +334,5 @@ def reconcile(conversions, events, rows, positions, invalid, certified, combos, 
             result.cash.update(cash)
             result.trades.extend(trades)
             result.winners.update(winners)
+            result.booked.extend((*entry, slug) for entry in booked)
     return result

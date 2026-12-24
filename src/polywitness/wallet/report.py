@@ -38,6 +38,8 @@ def literal(value):
     return (
         "`"
         + str(value)
+        .encode("utf8", "replace")
+        .decode("utf8")
         .replace("`", "\\u0060")
         .replace("|", "\\u007c")
         .replace("<", "\\u003c")
@@ -153,6 +155,30 @@ def accounting_sections(result):
     return lines
 
 
+def breakdown_lines(detail):
+    shown = detail["markets"][:20]
+    lines = [
+        "",
+        "## Largest results by market",
+        "",
+        f"{len(shown)} of {len(detail['markets'])} markets. `audit.json` holds the full list "
+        "in `cash_by_market`.",
+        "",
+        "| Market | Cash (USDC) | Open shares (USDC) | Result (USDC) |",
+        "|---|---:|---:|---:|",
+    ]
+    for market in shown:
+        name = market["title"] or market["condition_id"]
+        value = "no price" if market["unpriced"] else amount(market["open_value"])
+        lines.append(
+            f"| {literal(name)} | {amount(market['cash'])} | {value} | {amount(market['net'])} |"
+        )
+    for item in detail["other"]:
+        name = f"{item['line']} in {item['event_slug']}"
+        lines.append(f"| {literal(name)} | {amount(item['cash'])} | | {amount(item['cash'])} |")
+    return lines
+
+
 def markdown(result):
     lines = [
         "# Wallet audit",
@@ -238,6 +264,13 @@ def markdown(result):
                 "The marked estimate differs from the claim beyond the audit tolerance. "
                 "Compare time windows, included cash flows and pricing before relying on either value.",
             ]
+    if claim := result.get("claim_check"):
+        verdict = claim["verdict"].replace("_", " ").capitalize()
+        lines += ["", "## Claim check", "", f"**{verdict}.** {claim['message']}"]
+        for note in claim["notes"]:
+            lines += ["", note]
+    if detail := result.get("cash_by_market"):
+        lines += breakdown_lines(detail)
     lines += [
         "",
         "## Fee-visible fills",

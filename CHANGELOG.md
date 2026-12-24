@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.4.0
+
+### Explain a wallet result
+
+- The dashboard shows which purchases, sales, payouts and other cash make up a total, and the saved rows behind each line.
+- A new table splits the result by market, with recorded cash apart from the value of open shares. Conversion cash that belongs to a whole event has its own line. The same figures are in `audit.json` under `cash_by_market`.
+- Enter a claimed profit or loss and its time. The answer is consistent, different or cannot tell. A missing price, an incomplete history or activity after the claim always gives cannot tell. A match uses the prices saved when the wallet was collected, and says so. `wallet verify` and the MCP `audit_wallet` tool return the same answer as `claim_check`.
+- Save the result as one HTML page from the dashboard or with `polywitness wallet report`. It includes the data time, coverage and warnings. It also shows the wallet address.
+- The MCP tool `get_saved_ledger` reads the audited rows of a local snapshot, by market or by line of the total.
+- `polywitness wallet ledger` accepts `--market`.
+
+### Tests
+
+- Two replay tests could fail on Windows when two writes fell in one tick of the file clock. Replay itself was not affected.
+
 ## 0.3.0
 
 ### Wallet ledger

@@ -16,6 +16,7 @@ from tests.index_live_mutants import CASES as LIVE_CASES
 from tests.index_mutants import CASES as INDEX_CASES
 from tests.repair_mutants import CASES as REPAIR_CASES
 from tests.replay_mutants import CASES as REPLAY_CASES
+from tests.result_mutants import CASES as RESULT_CASES
 
 CASES = [
     *BLOCK_CASES,
@@ -25,6 +26,7 @@ CASES = [
     *AUTO_CASES,
     *REPAIR_CASES,
     *REPLAY_CASES,
+    *RESULT_CASES,
 ]
 
 
@@ -586,7 +588,7 @@ CASES.extend(
             "omit the README claim interfaces",
             "tests.test_packaging",
             "README.md",
-            "Only the command line and MCP server accept a claim. ",
+            "The dashboard, command line and MCP server accept a claim. ",
             "",
             "test_packaging.Package.test_claim_check_documentation",
         ),
@@ -594,7 +596,7 @@ CASES.extend(
             "omit the architecture claim interfaces",
             "tests.test_packaging",
             "docs/ARCHITECTURE.md",
-            "Only the command line and MCP server accept a claim. ",
+            "The dashboard, command line and MCP server accept a claim. ",
             "",
             "test_packaging.Package.test_claim_check_documentation",
         ),
@@ -3092,8 +3094,8 @@ CASES.extend(
             "assume missing cash is zero",
             "polywitness.wallet.forensics",
             "audit",
-            'cash[line] += row["usdc_size"]',
-            'cash[line] += row.get("usdc_size",0)',
+            'posted = row["usdc_size"]',
+            'posted = row.get("usdc_size", 0)',
             "wallet.test_invariants.Ledger.test_invalid_cash",
         ),
         (
@@ -4301,7 +4303,7 @@ CASES.extend(
         ),
         (
             "ignore edits with restored timestamps",
-            "polywitness.web.server",
+            "polywitness.wallet.files",
             "fingerprint_folder",
             'hashes.append(hashlib.file_digest(stream, "sha256").digest())',
             "pass",
@@ -4641,7 +4643,7 @@ CASES.extend(
             "hide a material claim difference",
             "polywitness.wallet.verify",
             "verified_snapshot",
-            "and abs(difference) > tolerance",
+            "and beyond(result, exact_claim)",
             "and False",
             "wallet.test_accounting.Coverage.test_claim_difference",
         ),
@@ -7264,8 +7266,8 @@ CASES.extend(
             "ledger pages overlap",
             "polywitness.wallet.ledger",
             "Ledger.page",
-            "offset : offset + PAGE_ROWS",
-            "offset : offset + PAGE_ROWS + 1",
+            "offset : offset + limit",
+            "offset : offset + limit + 1",
             "test_web.LocalPage.test_ledger_pages",
         ),
         (
@@ -7312,7 +7314,7 @@ CASES.extend(
             "ledger page forgets the filter",
             "polywitness.web.server",
             "Page.dispatch",
-            'ledger.page(int(params.get("offset", 0)), action, search)',
+            'ledger.page(int(params.get("offset", 0)), *chosen)',
             'ledger.page(int(params.get("offset", 0)))',
             "test_web.LocalPage.test_ledger_pages",
         ),
@@ -7320,7 +7322,7 @@ CASES.extend(
             "ledger export ignores the filter",
             "polywitness.web.server",
             "Page.dispatch",
-            "ledger.csv(action, search)[1]",
+            "ledger.csv(*chosen)[1]",
             "ledger.csv()[1]",
             "test_web.LocalPage.test_ledger_pages",
         ),
@@ -7328,8 +7330,8 @@ CASES.extend(
             "ledger export claims to be JSON",
             "polywitness.web.server",
             "Page.do_GET",
-            'data, "text/csv"',
-            'data, "application/json"',
+            '"text/csv" if path.endswith(".csv")',
+            '"application/json" if path.endswith(".csv")',
             "test_web.LocalPage.test_ledger_pages",
         ),
         (
@@ -7448,7 +7450,7 @@ CASES.extend(
             "ledger command ignores the filter",
             "polywitness.cli",
             "wallet_command",
-            "ledger.csv(args.kind, args.search)",
+            "ledger.csv(args.kind, args.search, args.market)",
             "ledger.csv()",
             "wallet.test_ledger.Rows.test_command",
         ),
@@ -7472,8 +7474,8 @@ CASES.extend(
             "dashboard search keeps the old page",
             "tests.test_packaging",
             "src/polywitness/web/static/index.html",
-            "  return loadRows(0);",
-            "  return loadRows(ledger.offset);",
+            "  ledger.q = el('term').value.trim();\n  return loadRows(0);",
+            "  ledger.q = el('term').value.trim();\n  return loadRows(ledger.offset);",
             "test_packaging.Package.test_dashboard_order",
         ),
         (
@@ -7496,8 +7498,8 @@ CASES.extend(
             "dashboard export drops the filter",
             "tests.test_packaging",
             "src/polywitness/web/static/index.html",
-            "get('ledger.csv', {id, action, q}",
-            "get('ledger.csv', {id}",
+            "get('ledger.csv', {id: key, action, q, ...only}",
+            "get('ledger.csv', {id: key}",
             "test_packaging.Package.test_dashboard_order",
         ),
         (

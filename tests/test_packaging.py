@@ -129,7 +129,7 @@ class Package(unittest.TestCase):
         for name in ("README.md", "docs/ARCHITECTURE.md"):
             with self.subTest(document=name):
                 self.assertIn(
-                    "Only the command line and MCP server accept a claim.", content(name)
+                    "The dashboard, command line and MCP server accept a claim.", content(name)
                 )
 
     def test_readme_file_links_are_absolute(self):

@@ -9,7 +9,8 @@ from itertools import chain
 
 from . import combos as combo_accounting
 from . import conversion
-from .normalize import INVALID, combo_condition, condition, normalize, numeric
+from .breakdown import Trace
+from .normalize import INVALID, SHARE_INCREMENT, combo_condition, condition, normalize, numeric
 
 FEE_ERA = 1777377600
 SPORTS_CHANGE = 1783641600  # 2026-07-10 00:00 UTC
@@ -26,7 +27,6 @@ HISTORICAL_RATES = {
     "crypto_fees_v2": Decimal(".07"),
 }
 QUANTUM = Decimal("0.00001")
-SHARE_INCREMENT = Decimal("0.000001")
 # Maximum absolute difference from the payout in USDC per share.
 PAYOUT_TOLERANCE = Decimal("0.005")
 FEE_ERRORS = (KeyError, ValueError, DecimalException, TypeError, OverflowError)
@@ -330,6 +330,7 @@ class Lot:
     basis: float = 0
     realized: float = 0
     last_fill: float | None = None
+    uncovered: Decimal = Decimal(0)
 
     def __post_init__(self):
         # Also accept an initial holding from callers that construct a lot directly.
@@ -349,6 +350,8 @@ class Lot:
         shares = decimal_shares(shares)
         held = max(Decimal(0), self.available)
         matched = min(held, shares)
+        # Shares that left without a recorded source. Later purchases do not explain them.
+        self.uncovered += shares - matched
         basis = self.basis * float(matched / held) if held else 0
         self.basis -= basis
         self.realized += (cash * float(matched / shares) if shares else 0) - basis
@@ -513,7 +516,9 @@ def audit(
     combo_positions=(),
     certified=frozenset(),
     activity_end=None,
+    trace=None,
 ):
+    trace = Trace() if trace is None else trace
     activity = tuple(records(activity))
     positions = tuple(records(positions))
     combo_activity = tuple(records(combo_activity))
@@ -564,12 +569,14 @@ def audit(
     missing_condition = set()
     unknown = defaultdict(set)
     for raw in activity:
+        trace.counted.append(None)
         if not isinstance(raw, dict):
             reasons.append(dict(reason="malformed_activity"))
             continue
         try:
             row = normalize(raw)
             row["type"] = str(row.get("type", "")).upper()
+            trace.see(row)
         except INVALID:
             reasons.append(dict(reason="invalid_value", source="activity"))
             continue
@@ -742,7 +749,9 @@ def audit(
         kind = row["type"]
         try:
             if line := cash_line(row):
-                cash[line] += row["usdc_size"]
+                posted = row["usdc_size"]
+                cash[line] += posted
+                trace.book(row, line, posted)
                 continue
             if cid in unsupported:
                 continue
@@ -755,9 +764,11 @@ def audit(
                 lot.last_fill = row.get("price")
                 if row["side"] == "BUY":
                     cash["buys"] += amount
+                    trace.book(row, "buys", amount, market=cid)
                     lot.credit("bought", size, amount)
                 else:
                     cash["sells"] += amount
+                    trace.book(row, "sells", amount, market=cid)
                     lot.debit("sold", size, amount)
                 accepted.append(row)
             elif kind in ("SPLIT", "MERGE"):
@@ -770,15 +781,18 @@ def audit(
                     )
                 if kind == "SPLIT":
                     cash["splits"] += amount
+                    trace.book(row, "splits", amount, market=cid)
                     for name in names:
                         lots[cid, name].credit("split_credited", size, amount / len(names))
                 else:
                     cash["merges"] += amount
+                    trace.book(row, "merges", amount, market=cid)
                     for name in names:
                         lots[cid, name].debit("merged", size, amount / len(names))
             elif kind == "REDEEM":
                 parts, details = allocate(cid, label, size, amount, lots, prices)
                 cash["payouts"] += amount
+                trace.book(row, "payouts", amount, market=cid)
                 for name, n, value in parts:
                     if not name:
                         if "reason" in details or value or reportable_shares(n):
@@ -824,6 +838,7 @@ def audit(
         for kind, shares, value, row in token.operations:
             if kind == "REDEEM":
                 cash["payouts"] += value
+                trace.book(row, "payouts", value, market=cid)
                 lot.debit("redeemed", shares, value)
                 if value:
                     winners.add(key)
@@ -832,15 +847,19 @@ def audit(
                 trades += 1
                 if kind == "BUY":
                     cash["buys"] += value
+                    trace.book(row, "buys", value, market=cid)
                     lot.credit("bought", shares, value)
                 else:
                     cash["sells"] += value
+                    trace.book(row, "sells", value, market=cid)
                     lot.debit("sold", shares, value)
     unpriced = dict(count=0, shares=Decimal(0))
     ledger = []
     mark = realized = unrealized = 0.0
     for (cid, name), lot in sorted(lots.items()):
         shares = lot.available
+        if reportable_shares(lot.uncovered):
+            trace.uncovered += 1
         credited = lot.bought + lot.split_credited
         removed = lot.sold + lot.redeemed + lot.merged
         if reportable_shares(-shares):
@@ -873,7 +892,7 @@ def audit(
                 **({"combo": True} if (cid, name) in combo_keys else {}),
                 price=price,
                 mark=value,
-                **{k: v for k, v in vars(lot).items() if k != "last_fill"},
+                **{k: v for k, v in vars(lot).items() if k not in ("last_fill", "uncovered")},
             )
         )
     volume_lines = ("buys", "sells", "payouts", "splits", "merges")
@@ -884,6 +903,9 @@ def audit(
         cash["payouts"] + cash["sells"] + cash["merges"] - cash["buys"] - cash["splits"] + mark
     )
     cash.update(converted.cash)
+    for row, line, cid, slug in converted.booked:
+        # A conversion moves shares between questions, so its cash has no single market.
+        trace.book(row, line, row["usdc_size"], market=cid, event=slug if cid is None else None)
     floor = cash["payouts"] + cash["sells"] + cash["merges"] - cash["buys"] - cash["splits"]
     floor += cash["conversion_releases"]
     for e in converted.accounted:

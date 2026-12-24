@@ -775,6 +775,198 @@ async function testLedger() {
   assert.equal(links.length, before, 'The previous wallet was downloaded');
 }
 
+function result(key) {
+  const market = (id, title, net, more) => ({
+    condition_id: id, title, paid: 10, received: 4, cash: -6, open_value: net + 6, net, left_out: 0, kind: 'ordinary', ...more
+  });
+  return {
+    audit: {
+      floor_net: 5, mark_value: 9, mark_to_market_net: 14, coverage: {activity: {end: 1700000000}},
+      cash_by_market: {
+        lines: {buys: {cash: 20, rows: 1200}, sells: {cash: 25, rows: 2, inferred: 1}, rewards: {cash: 3, rows: 4}},
+        markets: [market('0xa', 'Rain?', -9), market('0xb', null, 2, {unpriced: true, left_out: 1, kind: 'converted'}),
+          market('0xt1', 'Twin', 1.5, {inferred: 1}), market('0xt2', 'Twin', 1.4, {unpriced: true, open_value: 0}),
+          ...Array.from({length: 28}, (_, i) => market('0xm' + i, 'Small ' + i + '.', 1))],
+        other: [{line: 'conversion_releases', event_slug: 'race', cash: 7, rows: 1}], left_out_rows: 3
+      }
+    },
+    activity_count: 1, activity: [{size: 1}],
+    ledger: {id: 'row-digest-0001', key, actions: ['BUY'], complete: true}
+  };
+}
+
+async function testResult() {
+  const h = boot();
+  await h.reply('mode?', {});
+  h.page.showWallet({audit: {}, activity: []});
+  assert.equal(h.el('source').hidden, true, 'An audit without a breakdown must not show an empty one');
+  h.page.showWallet(result('k1'));
+  assert.equal(h.el('source').hidden, false);
+  const body = id => h.el(id).children[0].children[1].children;
+  const cells = row => row.children.map(cell => cell.textContent);
+  assert.deepEqual(body('lines').map(cells), [
+    ['Sales', '2 + 1 inferred', '25.00'], ['Purchases', '1,200', '-20.00'], ['Cash floor', '', '5.00'],
+    ['Value of open shares', '', '9.00'], ['Marked net', '', '14.00'],
+    ['Rewards (not in the total)', '4', '3.00'], ['Rows left out', '3', '']
+  ]);
+  assert.deepEqual(body('lines').map(row => row.className), [undefined, undefined, 'sum', undefined, 'sum', undefined, undefined]);
+  assert.equal(body('markets').length, 25);
+  assert.match(h.read('markets'), /Rain\?.*Conversion releases in race, not assigned to one market.*Unnamed market 0xb \(1 row left out\)/);
+  assert.match(h.read('markets'), /8.00, some unpriced/);
+  assert.match(h.read('sourceNote'), /An inferred payout/);
+  assert.match(h.read('markets'), /Twin \(0xt1\) \(1 inferred\).*Twin \(0xt2\).*No price/);
+  assert.match(h.read('marketNote'), /1 to 25 of 33.*read those markets together/);
+  h.el('marketsBack').focus = h.el('marketsNext').focus = function () { h.page.document.activeElement = this; };
+  h.page.document.activeElement = h.el('marketsNext');
+  h.el('marketsNext').onclick();
+  assert.equal(body('markets').length, 8);
+  assert.equal(h.el('marketsNext').disabled, true);
+  assert.equal(h.page.document.activeElement, h.el('marketsBack'), 'The last market page dropped keyboard focus');
+  h.el('marketsBack').onclick();
+
+  // A market opens its own rows. Its scope must reach later pages and the export.
+  h.el('term').value = 'old';
+  const before = h.submit('find');
+  await h.reply('ledger?id=k1&offset=0&action=&q=old', {rows: [], offset: 0, matched: 0, total: 900});
+  await before;
+  h.el('everything').focus = h.el('term').focus = function () { h.page.document.activeElement = this; };
+  const button = body('markets')[0].children[0].children.at(-1);
+  const opened = button.onclick();
+  await h.reply('ledger?id=k1&offset=0&action=&q=&market=0xa', {rows: [{size: 1}], offset: 0, matched: 450, total: 900});
+  await opened;
+  assert.equal(h.el('term').value, '');
+  assert.equal(h.el('board').getAttribute('data-panel'), 'activity');
+  assert.equal(h.read('scopeLabel'), 'Only Rain?');
+  assert.equal(h.el('scope').hidden, false);
+  assert.equal(h.page.document.activeElement, h.el('everything'));
+  assert.match(h.read('matches'), /450 matching, 900 saved/);
+  const older = h.el('older').onclick();
+  await h.reply('ledger?id=k1&offset=200&action=&q=&market=0xa', {rows: [{size: 1}], offset: 200, matched: 450, total: 900});
+  await older;
+  const saves = [];
+  h.page.document.createElement = tag => {
+    const made = element(tag);
+    made.click = () => saves.push(made);
+    return made;
+  };
+  h.page.URL = {createObjectURL: file => 'blob:' + file, revokeObjectURL() {}};
+  const exported = h.el('export').onclick();
+  await h.reply('ledger.csv?id=k1&action=&q=&market=0xa', 'rows');
+  await exported;
+  assert.equal(saves[0].download, 'polywitness-ledger-row-digest-0.csv');
+  const line = body('lines')[1].children[0].children[0].onclick();
+  await h.reply('ledger?id=k1&offset=0&action=&q=&line=buys', {rows: [], offset: 0, matched: 0, total: 900});
+  await line;
+  assert.equal(h.read('scopeLabel'), 'Only Purchases');
+  h.el('action').value = 'BUY';
+  const narrower = h.el('action').onchange();
+  await h.reply('ledger?id=k1&offset=0&action=BUY&q=&line=buys', {rows: [{side: 'BUY', counted_as: 'left_out'}, {type: 'REWARD', counted_as: 'rewards'}, {side: 'SELL', counted_as: 'sells'}], offset: 0, matched: 3, total: 900});
+  await narrower;
+  assert.match(h.read('ledger'), /BUY \(left out\).*REWARD \(not in the total\).*SELL(?! \()/);
+  const all = h.el('everything').onclick();
+  assert.equal(h.el('action').value, '');
+  assert.equal(h.el('scope').hidden, true);
+  await h.reply('ledger?id=k1&offset=0&action=&q=', {rows: [], offset: 0, matched: 900, total: 900});
+  await all;
+
+  // Claims.
+  assert.match(h.read('claimHelp'), /ends at 2023-11-14 22:13:20 UTC/);
+  const claim = async (amount, time) => {
+    h.el('claimed').value = amount;
+    h.el('claimTime').value = time;
+    return h.submit('claim');
+  };
+  for (const [amount, time] of [['', ''], ['abc', ''], ['1,25', ''], ['0,125', ''], ['-0,500', ''], ['5', '3500-01-01 00:00'], ['1,2500', ''], ['1.250,50', ''], ['5', 'yesterday'], ['5', '2023-02-30 10:00'], ['5', '2023-02-03 25:00']]) {
+    claim(amount, time);
+    await tick();
+    assert.match(h.read('claimMessage'), /^Enter the/);
+    assert.equal(h.pending.length, 0, 'An unusable claim was sent');
+  }
+  const answer = {
+    claimed_pnl: -1250.5, claim_timestamp: 1699999980, verdict: 'different', message: 'No price fits.', difference: -1236, lowest: 5, highest: 20, notes: ['A note.']
+  };
+  const asked = claim(' -$1,250.50 ', '2023-11-14T22:13Z');
+  await h.reply('claim?id=k1&claimed=-1250.50&at=1699999980', answer);
+  await asked;
+  assert.equal(h.read('claimResult'), 'DifferentClaimed -1,250.50 USDC at 2023-11-14 22:13:00 UTC. No price fits.Marked net less the claim is -1,236.00 USDC. ' +
+    'Possible results at that time run from 5.00 to 20.00 USDC.A note.');
+  const saving = h.el('save').onclick();
+  h.el('save').onclick();
+  assert.equal(h.pending.length, 1, 'A second page was requested');
+  await h.reply('result.html?id=k1&claimed=-1250.50&at=1699999980', 'page');
+  await saving;
+  assert.equal(saves[1].download, 'polywitness-result-row-digest-0.html');
+
+  // Editing the claim withdraws its verdict, from the screen and from the saved page.
+  h.el('claimed').oninput();
+  assert.equal(h.read('claimResult'), '');
+  const plain = h.el('save').onclick();
+  await h.reply('result.html?id=k1', {error: 'Inspect the wallet again.'}, 410);
+  await plain;
+  assert.equal(h.read('claimMessage'), 'The page was not saved. Inspect the wallet again.');
+
+  const slow = claim('5', '');
+  const first = h.take('claim?id=k1&claimed=5&at=');
+  h.el('claimed').oninput();
+  first.send(answer);
+  await slow;
+  assert.equal(h.read('claimResult'), '', 'A withdrawn claim was answered');
+  assert.equal(h.read('claimMessage'), '');
+  const again = h.el('save').onclick();
+  const typing = h.take('result.html?id=k1');
+  h.el('claimed').oninput();
+  typing.send('page');
+  await again;
+  assert.equal(saves.length, 3, 'A page without a claim was dropped');
+  const unsettled = claim('5', '');
+  await h.reply('claim?id=k1&claimed=5&at=', {claimed_pnl: 5, claim_timestamp: null, verdict: 'cannot_tell', message: 'The claim has no time.', difference: null, notes: []});
+  await unsettled;
+  assert.equal(h.read('claimResult'), 'Cannot tellClaimed 5.00 USDC. The claim has no time.');
+
+  // A page for one claim must not be saved beside another.
+  const old = h.el('save').onclick();
+  const oldPage = h.take('result.html?id=k1&claimed=5&at=');
+  const newer = claim('7', '');
+  const pending = h.take('claim?id=k1&claimed=7&at=');
+  oldPage.send('page');
+  await old;
+  assert.equal(saves.length, 3, 'A page for the earlier claim was saved');
+  assert.match(h.read('claimMessage'), /not saved because the claim changed/);
+  h.el('save').onclick();
+  assert.equal(h.pending.length, 0, 'A page was requested before the claim was answered');
+  pending.send(answer);
+  await newer;
+  const now = h.el('save').onclick();
+  await h.reply('result.html?id=k1&claimed=7&at=', {error: 'Later.'}, 410);
+  await now;
+  h.el('claimed').oninput();
+
+  const odd = result('k9');
+  odd.audit.cash_by_market.agrees = false;
+  const other = boot();
+  await other.reply('mode?', {});
+  other.page.showWallet(odd);
+  assert.match(other.read('sourceNote'), /do not add up/);
+  odd.audit.cash_by_market = {...odd.audit.cash_by_market, agrees: true, uncovered: 1, balances_differ: 1};
+  other.page.showWallet(odd);
+  assert.match(other.read('sourceNote'), /without a recorded source.*balance for some shares/);
+
+  // The next wallet starts without the last one's claim, scope or late replies.
+  const page = h.el('save').onclick();
+  const latePage = h.take('result.html?id=k1');
+  const stale = claim('6', '');
+  const late = h.take('claim?id=k1&claimed=6&at=');
+  h.page.showWallet(result('k2'));
+  late.send(answer);
+  latePage.send('page');
+  await stale;
+  await page;
+  assert.equal(h.read('claimResult'), '', "The previous wallet's verdict is still visible");
+  assert.equal(saves.length, 3, "The previous wallet's page was saved");
+  assert.equal(h.el('claimed').value, '');
+  assert.equal(h.pending.length, 0);
+}
+
 async function testWorkspace() {
   const h = boot();
   const attr = (id, key) => h.el(id).getAttribute(key);
@@ -883,6 +1075,7 @@ async function run() {
   await testOrder();
   await testWorkspace();
   await testLedger();
+  await testResult();
   await testDepthAndReplay();
 }
 

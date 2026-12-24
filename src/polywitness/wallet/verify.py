@@ -1,5 +1,7 @@
 """Offline audit of a local snapshot, including endpoint completeness."""
 
+from .breakdown import Trace, breakdown
+from .claim import beyond, check
 from .collector import (
     ATTEMPTS,
     FILE_ERRORS,
@@ -117,7 +119,13 @@ def verify(home, address, claimed_pnl=None, default_fee_rate=None, *, claim_time
 
 
 def verified_snapshot(
-    home, address, claimed_pnl=None, default_fee_rate=None, *, claim_timestamp=None
+    home,
+    address,
+    claimed_pnl=None,
+    default_fee_rate=None,
+    *,
+    claim_timestamp=None,
+    trace=None,
 ):
     if claim_timestamp is not None and claimed_pnl is None:
         raise ValueError("claim_timestamp requires claimed_pnl")
@@ -179,6 +187,7 @@ def verified_snapshot(
             if endpoint == "events" and progress.get("missing"):
                 warning["missing_events"] = progress["missing"]
             incomplete.append(warning)
+    trace = Trace() if trace is None else trace
     result = audit(
         activity,
         snapshots["markets"],
@@ -191,6 +200,15 @@ def verified_snapshot(
         combo_positions=snapshots["combo_positions"],
         certified=frozenset(name for name, value in coverage.items() if value["complete"]),
         activity_end=meta["activity"].get("end"),
+        trace=trace,
+    )
+    result["cash_by_market"] = breakdown(
+        result,
+        trace,
+        activity,
+        snapshots,
+        end=meta["activity"].get("end"),
+        listed=coverage["positions"]["complete"] and coverage["closed_positions"]["complete"],
     )
     result["mark_incomplete"] |= mark_incomplete
     result["reasons"].extend(incomplete)
@@ -209,9 +227,11 @@ def verified_snapshot(
         coverage=coverage,
         generation=meta.get("generation") if result["complete"] else None,
     )
+    stated = claimed_pnl
     if claimed_pnl is not None:
         try:
-            claimed_pnl = numeric(claimed_pnl, signed=True)
+            exact_claim = numeric(claimed_pnl, signed=True, exact=True)
+            claimed_pnl = float(exact_claim)
         except INVALID:
             claimed_pnl = None
             result["reasons"].append(dict(reason="invalid_value", field="claimed_pnl"))
@@ -229,7 +249,7 @@ def verified_snapshot(
             and not result["mark_incomplete"]
             and difference is not None
             and tolerance is not None
-            and abs(difference) > tolerance
+            and beyond(result, exact_claim)
         )
         if result["claim_differs"]:
             result["reasons"].append(
@@ -239,4 +259,7 @@ def verified_snapshot(
         r["reason"] != "claim_difference" for r in result["reasons"]
     )
     result["venue_estimate"] = comparison(result, activity, snapshots, claim_timestamp)
-    return finite_result(result), activity
+    result = finite_result(result)
+    if "claimed_pnl" in result:
+        result["claim_check"] = check(result, stated, claim_timestamp)
+    return result, activity
