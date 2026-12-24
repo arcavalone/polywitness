@@ -38,7 +38,7 @@ function element(tagName) {
 function boot() {
   const nodes = new Map();
   function el(id) {
-    if (!nodes.has(id)) nodes.set(id, element(id === 'assets' ? 'select' : 'div'));
+    if (!nodes.has(id)) nodes.set(id, element(['assets', 'action'].includes(id) ? 'select' : 'div'));
     return nodes.get(id);
   }
   for (const id of ['inspector', 'audit']) el(id).hidden = true;
@@ -58,7 +58,8 @@ function boot() {
             async json() {
               if (typeof data === 'string') throw new SyntaxError('not JSON');
               return data;
-            }
+            },
+            async blob() { return data; }
           });
         }
       }));
@@ -115,6 +116,8 @@ function testMarkup() {
   assert.doesNotMatch(html, /<nav\b|role="navigation"/);
   assert.match(html, /<header><div class="masthead">/);
   assert.match(html, /<small>Local · Read only<\/small>/);
+  assert.match(html, /<svg id="mark"[^>]*aria-hidden="true"><rect rx="28" width="200" height="200" fill="#2E5CFF"\/>/);
+  assert.match(html, /<output id="position"[^>]*aria-live="off"/);
   assert.match(css, /\.masthead small\s*\{[^}]*font-size:\s*14px/);
   for (const id of ['wallet', 'assets', 'time']) assert.ok(html.includes('<label for="' + id + '">'));
   assert.match(html, /id="ledger"[^>]*role="region"[^>]*aria-labelledby="ledgerTitle"[^>]*tabindex="0"/);
@@ -191,7 +194,7 @@ function testNumberLayout() {
   const tableValue = (id, column) => h.el(id).children[0].children[1].children[0].children[column].children.at(-1);
   for (const [value, expected] of [
     [h.el('chartSummary').children[1], formatted],
-    [tableValue('fees', 3), formatted], [tableValue('ledger', 5), formatted],
+    [tableValue('fees', 3), formatted], [tableValue('ledger', 6), formatted],
     [tableValue('bids', 1), formatted.slice(1)], [tableValue('asks', 1), formatted.slice(1)]
   ]) {
     assert.equal(value?.className, 'number', 'The complete figure needs its own no-wrap span');
@@ -213,7 +216,7 @@ function testAmountText() {
       activity_count: 1
     });
     const row = h.el('ledger').children[0].children[1].children[0];
-    for (const column of [3, 4, 5]) {
+    for (const column of [4, 5, 6]) {
       assert.equal(row.children[column].children.at(-1).textContent, expected,
         `Ledger column ${column} for ${JSON.stringify(value)}`);
     }
@@ -287,7 +290,8 @@ async function testWallet() {
     'Default fee rate: A value was invalid.',
     'Market data: The audit flagged a problem.'
   ]);
-  assert.equal(h.read('ledgerNote'), 'Showing newest 200 of 250 activity rows.');
+  assert.equal(h.read('matches'), 'Rows 1 to 200 of 250 saved. Newest first. The saved history is incomplete.');
+  assert.equal(h.el('pager').hidden, false);
   assert.equal(h.read('chartHigh'), '750.00');
   assert.equal(h.read('chartLow'), '-500.00');
   assert.match(h.read('chartSummary'), /Latest 750\.00 USDC.*1 trade.*omitted/);
@@ -298,10 +302,11 @@ async function testWallet() {
   assert.equal(first.children[0].children[1].textContent, '2023-11-14 22:13:20');
   assert.equal(second.children[0].children[1].textContent, 'Not available');
   assert.equal(first.children[2].children[1].textContent, 'Not available');
+  assert.equal(first.children[3].children[1].textContent, 'Not available');
   assert.equal(h.el('fees').children[0].children[1].children[1].children[2].children[1].textContent,
     'Not available');
 
-  h.page.showWallet({
+  h.page.showWallet({ledger: {complete: true},
     audit: {...audit, complete: true, mark_incomplete: false, unpriced: {}, reasons: [], posture: {}},
     activity: [], activity_count: 0, cash_flow: {points: [[0, 0]], skipped: 0}
   });
@@ -310,7 +315,9 @@ async function testWallet() {
   assert.equal(h.read('chartSummary'), 'No trades in the saved activity.');
   assert.equal(h.el('fees').children[0].textContent, 'No fills with a visible fee classification.');
   assert.equal(h.el('ledger').children[0].textContent, 'No activity rows in the saved snapshot.');
-  assert.equal(h.read('ledgerNote'), '');
+  assert.equal(h.read('matches'), '');
+  assert.equal(h.el('pager').hidden, true);
+  assert.equal(h.el('export').disabled, true);
   assert.equal(h.el('warnings').children.length, 0);
   for (const limited of [{complete: false}, {mark_incomplete: true}, {unpriced: {count: 1}}]) {
     h.page.showWallet({audit: {...limited}, activity: []});
@@ -590,6 +597,17 @@ async function testOrder() {
   assert.equal(h.pending.length, 0);
 }
 
+function testRepeatedStatus() {
+  const h = boot();
+  const status = h.el('tapeMessage');
+  let writes = 0, content = '';
+  Object.defineProperty(status, 'textContent', {
+    get: () => content, set(value) { writes++; content = String(value); }
+  });
+  for (const value of ['Busy', 'Busy', 'Late']) h.page.failTape(value);
+  assert.equal(writes, 2, 'An unchanged status must not be announced again');
+}
+
 async function testDepthAndReplay() {
   const h = boot();
   await h.reply('mode?', {});
@@ -634,22 +652,127 @@ async function testDepthAndReplay() {
   assert.equal(h.el('latest').hidden, false);
 }
 
-function testFilter() {
+async function testLedger() {
   const h = boot();
-  const data = {audit: {}, activity_count: 5, activity: [{side: 'BUY'}, {type: 'REDEEM'}]};
-  h.page.showWallet(data);
-  const filter = h.el('action');
-  filter.value = 'BUY';
-  filter.onchange();
-  assert.equal(h.read('matches'), '1 of 2 loaded rows');
-  assert.doesNotMatch(h.read('ledger'), /REDEEM/);
-  filter.value = 'SELL';
-  filter.onchange();
-  assert.match(h.read('ledger'), /No matching actions/);
-  h.page.showWallet(data);
-  assert.equal(filter.value, '');
-  assert.match(h.read('ledger'), /REDEEM/);
-  assert.equal(h.read('matches'), '');
+  await h.reply('mode?', {});
+  const row = title => ({timestamp: 1700000000, side: 'BUY', title, outcome: 'Yes', size: 1, price: 0.5, usdc_size: 0.5});
+  const rows = (length, title) => Array.from({length}, () => row(title));
+  const data = id => ({
+    audit: {}, activity_count: 450, activity: rows(200, 'First page'),
+    ledger: {id, actions: ['BUY', 'REDEEM'], complete: true}
+  });
+  h.page.showWallet(data('a1'));
+  assert.deepEqual(h.el('action').options.map(option => [option.value, option.textContent]),
+    [['', 'All actions'], ['BUY', 'BUY'], ['REDEEM', 'REDEEM']]);
+  assert.equal(h.el('newer').disabled, true);
+  assert.equal(h.el('older').disabled, false);
+  assert.match(h.read('ledger'), /First page/);
+  assert.equal(h.pending.length, 0, 'The first page needs no request');
+
+  const older = h.el('older').onclick();
+  await h.reply('ledger?id=a1&offset=200&action=&q=', {rows: rows(200, 'Second page'), offset: 200, matched: 450, total: 450});
+  await older;
+  assert.equal(h.read('matches'), 'Rows 201 to 400 of 450 saved. Newest first.');
+  assert.match(h.read('ledger'), /Second page/);
+  assert.equal(h.el('newer').disabled, false);
+  h.el('older').focus = h.el('newer').focus = function () { h.page.document.activeElement = this; };
+  h.page.document.activeElement = h.el('older');
+  const last = h.el('older').onclick();
+  await h.reply('ledger?id=a1&offset=400&action=&q=', {rows: rows(50, 'Last page'), offset: 400, matched: 450, total: 450});
+  await last;
+  assert.equal(h.el('older').disabled, true);
+  assert.equal(h.page.document.activeElement, h.el('newer'), 'The last page dropped keyboard focus');
+
+  // A search starts again at the newest match and carries the chosen action.
+  h.el('action').value = 'BUY';
+  h.el('term').value = ' rain ';
+  const found = h.submit('find');
+  const slow = h.take('ledger?id=a1&offset=0&action=BUY&q=rain');
+  h.el('action').value = '';
+  const wider = h.el('action').onchange();
+  await h.reply('ledger?id=a1&offset=0&action=&q=rain', {rows: rows(3, 'Rain'), offset: 0, matched: 3, total: 450});
+  await wider;
+  slow.send({rows: rows(1, 'Late reply'), offset: 0, matched: 1, total: 450});
+  await found;
+  assert.equal(h.read('matches'), '3 matching, 450 saved. Newest first.');
+  assert.doesNotMatch(h.read('ledger'), /Late reply/);
+  assert.equal(h.el('pager').hidden, true);
+
+  // Paging keeps the old offset, so it waits for the new filter.
+  h.page.showWallet(data('a1'));
+  h.el('term').value = 'rain';
+  const pendingFind = h.submit('find');
+  h.el('older').onclick();
+  assert.equal(h.pending.length, 1, 'Paging ran ahead of a new filter');
+  await h.reply('ledger?id=a1&offset=0&action=&q=rain', {rows: rows(3, 'Rain'), offset: 0, matched: 3, total: 450});
+  await pendingFind;
+
+  const none = h.submit('find');
+  await h.reply('ledger?id=a1&offset=0&action=&q=rain', {rows: [], offset: 0, matched: 0, total: 450});
+  await none;
+  assert.equal(h.read('ledger'), 'No saved rows match.');
+
+  h.el('term').focus = function () { h.page.document.activeElement = this; };
+  h.page.document.activeElement = h.el('older');
+  const gone = h.submit('find');
+  await h.reply('ledger?id=a1&offset=0&action=&q=rain', {error: 'These rows are no longer loaded.', reason: 'ledger_gone'}, 410);
+  await gone;
+  assert.equal(h.read('matches'), 'These rows are no longer loaded.');
+  assert.equal(h.read('ledger'), 'The rows could not be loaded.');
+  assert.equal(h.page.document.activeElement, h.el('term'), 'A failed page dropped keyboard focus');
+
+  // The export carries the applied filter, even if the search box has since changed.
+  h.el('term').value = 'unapplied';
+  const links = [];
+  h.page.document.createElement = tag => {
+    const made = element(tag);
+    made.click = () => links.push(made);
+    return made;
+  };
+  h.page.URL = {createObjectURL: file => 'blob:' + file, revokeObjectURL() {}};
+  const saving = h.el('export').onclick();
+  await h.reply('ledger.csv?id=a1&action=&q=rain', 'row,time');
+  await saving;
+  assert.equal(links[0]?.download, 'polywitness-ledger-a1.csv');
+  assert.equal(links[0].href, 'blob:row,time');
+
+  // A reply for the previous wallet must not replace the next one's rows.
+  const stale = h.submit('find');
+  const old = h.take('ledger?id=a1&offset=0&action=&q=unapplied');
+  h.page.showWallet(data('b2'));
+  old.send({rows: rows(1, 'Old wallet'), offset: 0, matched: 1, total: 1});
+  await stale;
+  assert.match(h.read('ledger'), /First page/);
+  assert.equal(h.el('term').value, '');
+  const next = h.el('older').onclick();
+  await h.reply('ledger?id=b2&offset=200&action=&q=', {rows: rows(200, 'New wallet'), offset: 200, matched: 450, total: 450});
+  await next;
+  assert.match(h.read('ledger'), /New wallet/);
+  assert.equal(h.pending.length, 0);
+
+  const failed = h.el('export').onclick();
+  h.el('export').onclick();
+  assert.equal(h.pending.length, 1, 'A second export started');
+  await h.reply('ledger.csv?id=b2&action=&q=', {error: 'Try again.'}, 503);
+  await failed;
+  assert.equal(h.read('matches'), 'The CSV was not saved. Try again.');
+
+  // An unreadable history must not look like an empty one.
+  h.page.showWallet({audit: {}, activity_count: 0, activity: [], ledger: {id: 'c3', actions: [], complete: false}});
+  assert.match(h.read('ledger'), /No readable activity rows. The saved history is incomplete/);
+  h.page.showWallet({audit: {}, activity_count: 1, activity: [{size: 0.000001}],
+    ledger: {id: 'c3', actions: [], complete: false}});
+  assert.equal(h.read('matches'), '1 saved. Newest first. The saved history is incomplete.');
+  assert.match(h.read('ledger'), /0\.000001/);
+
+  // A download for the previous wallet must not arrive beside the next one.
+  const before = links.length;
+  const late = h.el('export').onclick();
+  const csv = h.take('ledger.csv?id=c3&action=&q=');
+  h.submit('search');
+  csv.send('row,time');
+  await late;
+  assert.equal(links.length, before, 'The previous wallet was downloaded');
 }
 
 async function testWorkspace() {
@@ -715,6 +838,8 @@ async function testWorkspace() {
     assert.equal(stopped, true);
     assert.equal(r.value, String(expected));
   }
+  assert.equal(recording.read('position'), '2026-05-28 20:26:40.124 UTC');
+  assert.equal(r.getAttribute('aria-valuetext'), '2026-05-28 20:26:40.124 UTC');
   await press('ArrowRight', first + 61);
   await press('ArrowLeft', first + 1);
   await press('ArrowDown', first);
@@ -750,13 +875,14 @@ async function run() {
   testNumberLayout();
   testChartScale();
   testAmountText();
+  testRepeatedStatus();
   await testWallet();
   await testWalletRetry();
   await testTapeStates();
   await testLookups();
   await testOrder();
   await testWorkspace();
-  testFilter();
+  await testLedger();
   await testDepthAndReplay();
 }
 

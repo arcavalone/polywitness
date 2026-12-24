@@ -1,4 +1,6 @@
-# Polywitness
+# ![Polywitness. Polymarket Wallet Audits and Order Book Replay](https://github.com/arcavalone/polywitness/raw/main/docs/images/header.png)
+
+> Polywitness is an independent, open-source project for analyzing public Polymarket data. It is not affiliated with, endorsed by, or sponsored by Polymarket.
 
 [![CI](https://github.com/arcavalone/polywitness/actions/workflows/ci.yml/badge.svg)](https://github.com/arcavalone/polywitness/actions/workflows/ci.yml)
 
@@ -10,7 +12,7 @@ Polywitness records a public Polymarket order book and reconciles public wallet 
 
 ## Can you trust it?
 
-See what review found, run the same checks locally and find out how to report a vulnerability. [Changelog](https://github.com/arcavalone/polywitness/blob/main/CHANGELOG.md), [verification guide](https://github.com/arcavalone/polywitness/blob/main/docs/VERIFICATION.md), [security policy](https://github.com/arcavalone/polywitness/blob/main/SECURITY.md)
+See what review found, run the same checks locally and find out how to report a vulnerability. [Changelog](https://github.com/arcavalone/polywitness/blob/main/CHANGELOG.md), [verification guide](https://github.com/arcavalone/polywitness/blob/main/docs/VERIFICATION.md), [security policy](https://github.com/arcavalone/polywitness/blob/main/SECURITY.md), [roadmap](https://github.com/arcavalone/polywitness/blob/main/docs/ROADMAP.md)
 
 ## 15-second offline demo
 
@@ -62,7 +64,7 @@ Public wallet APIs ---> collector ---> snapshots + audit ---> CLI / MCP / dashbo
 
 The dashboard polls the tape server from a separate process. Recording playback works without a running feed. The dashboard sends the wallet address in a request header and stores no address in the browser. Looking up an address without a local snapshot requests its public summary. Collection runs only from the CLI.
 
-A large local audit may take longer than a dashboard request. The wallet route replies with HTTP 202 while the audit runs, and the page retries automatically. Marked net leads the local results and carries a notice when the estimate is incomplete. The cash-flow chart uses recorded buys and sells from the full saved activity, including trades older than the ledger limit. The ledger shows UTC date and time and tells you when it is showing only the newest 200 rows. The dashboard rechecks the wallet folder and fee setting before reusing a response. It keeps up to eight recent responses in memory, with at most two local audit workers and one computation per folder.
+A large local audit may take longer than a dashboard request. The wallet route replies with HTTP 202 while the audit runs, and the page retries automatically. Marked net leads the local results and carries a notice when the estimate is incomplete. The cash-flow chart uses recorded buys and sells from the full saved activity, including trades older than the ledger rows on screen. The ledger opens on the newest 200 rows with UTC times. Page back to the first saved row, choose an action, or search every row by market, outcome, transaction, condition or token. **Download CSV** saves the rows that match, up to the whole history. If a very large download times out, use `polywitness wallet ledger`. Import the token column as text, because a spreadsheet can round long numbers. The dashboard rechecks the wallet folder and fee setting before reusing a response. Pages and downloads come from the rows read for the audit on screen, so a collection running at the same time cannot mix two histories. If those rows have left memory, the page asks you to inspect the wallet again. The dashboard keeps up to eight recent responses in memory, with at most two local audit workers and one computation per folder.
 
 Choose an outcome to see its book. Leave the receive time blank for the latest book, or enter whole Unix milliseconds for a historical lookup. The page displays receive times in UTC and shows a range when both bounds are already known. A failed tape refresh clears the old book and leaves wallet messages visible. Drag the replay slider to move through a recording when both bounds are known. The dashboard follows the system light or dark setting until you choose Light or Dark for the open page. [Design notes](https://github.com/arcavalone/polywitness/blob/main/docs/DESIGN.md)
 
@@ -77,6 +79,7 @@ Use `polywitness --config path.toml` before a subcommand to choose settings. See
 | `polywitness wallet summary ADDRESS` | Fetch the profile, market count, ranks, top 25 positions by value and v2 PnL series. |
 | `polywitness wallet collect ADDRESS [--max-pages N] [--page-size N]` | Resume activity and trades by cursor. Each history defaults to 1,000 new pages per call and 1,000 rows per page (range 1–1,000). The head check and position snapshots have separate limits. |
 | `polywitness wallet verify ADDRESS [--claimed-pnl USD] [--claim-timestamp SECONDS] [--out DIR]` | Check the saved files offline. Each difference is reconstructed value minus claim. Excluded combos, converted events and unsupported conditions leave the mark incomplete. Only a difference beyond the audit tolerance on a complete snapshot with a complete mark adds `claim_difference`. |
+| `polywitness wallet ledger ADDRESS --out FILE [--action ACTION] [--search TEXT]` | Write the saved activity to a CSV file, newest first. Every row carries a ledger ID and whether the history is complete. The address is not written as a column. |
 | `polywitness mcp [--tape-url URL \| --recording DIR]` | Start the stdio tool server. |
 | `polywitness dash [--demo \| --tape-url URL \| --recording DIR]` | Serve the local dashboard. Use **Load demo** to explore synthetic data. |
 

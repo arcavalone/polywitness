@@ -118,6 +118,24 @@ class Queries(unittest.TestCase):
             release.set()
             finished.wait(1)
 
+    def test_local_addresses(self):
+        scheme = "http:" + "//"
+        for place in ("[::1]:8711", "127.0.0.1:8711", "localhost:8711"):
+            try:
+                self.assertEqual(Client(scheme + place + "/").url, scheme + place)
+            except ValueError as exc:
+                self.fail(f"{place} was refused: {exc}")
+        for url in (
+            scheme + "user@127.0.0.1:8711",
+            scheme + ":secret@127.0.0.1:8711",
+            scheme + "@127.0.0.1:8711",
+            scheme + "[::2]:8711",
+            scheme + "tape.example:8711",
+            "https:" + "//127.0.0.1:8711",
+        ):
+            with self.subTest(url=url), self.assertRaisesRegex(ValueError, "local tape URL"):
+                Client(url)
+
     def test_catalogue_start_failure(self):
         from unittest.mock import patch
 

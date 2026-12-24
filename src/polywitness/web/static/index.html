@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Polywitness · Market terminal</title>
+<link rel="icon" type="image/png" href="/icon.png">
 <style>
 :root {
   color-scheme: light;
@@ -12,7 +13,7 @@
   --control: #738a8d; --hover: #edf7f3; --pressed: #d8ede7; --focus: #005d87;
   --action: #1857aa; --action-hover: #144888; --action-pressed: #113966; --on-action: #ffffff;
   --masthead: #ffffff; --masthead-ink: #152b32; --masthead-muted: #52696e;
-  --mark: var(--action); --tag: #e1f4ee; --chart: #1857aa; --drawing: #297870;
+  --tag: #e1f4ee; --chart: #1857aa; --drawing: #297870;
   --up: #06705d; --down: #ae452e; --warning: #994229;
   --depth-buy: #d8ede7; --depth-sell: #f7dfcf; --drawing-fill: #ebf6f2; --drawing-dot: #eba453;
 }
@@ -33,7 +34,7 @@ body { margin: 0; color: var(--ink); background: var(--page); font: 15px/1.5 sys
 header { background: var(--masthead); color: var(--masthead-ink); }
 .masthead, main { max-width: 1480px; margin: auto; padding-inline: 32px; }
 .masthead { min-height: 64px; display: flex; align-items: center; gap: 12px; padding-block: 10px; }
-.masthead svg { flex: none; color: var(--mark); }
+.masthead svg { flex: none; }
 .masthead strong { font-size: 23px; letter-spacing: -1px; }
 .masthead small { margin-left: auto; color: var(--masthead-muted); font-size: 14px; }
 main { padding-block: 16px; }
@@ -113,8 +114,11 @@ th { color: var(--muted); font-weight: 600; }
 #warning:not(:empty), #tapeMessage:not(:empty) { border-left: 3px solid var(--warning); padding: 5px 10px; color: var(--warning); }
 #ledgerTitle { margin: 0; }
 .ledger-head { margin: 22px 0 8px; }
-.ledger-head label { margin: 0; font-size: 13px; }
-.ledger-head select { width: auto; margin-left: 6px; min-height: 40px; padding: 6px 8px; }
+#find { grid-template-columns: auto minmax(0, 1fr) auto; gap: 8px; margin: 0; }
+#find > div { min-width: 0; }
+#find label { font-size: 13px; }
+#pager { margin-top: 10px; }
+#ledger :is(td, th):nth-child(-n + 4) { text-align: left; }
 #lookup { margin-top: 16px; }
 #lookup > div { min-width: 0; }
 #stops { display: flex; gap: 6px; flex-wrap: wrap; }
@@ -230,6 +234,10 @@ header { border-bottom: 1px solid var(--line); }
   section { padding: 18px; }
   .empty { padding: 28px 6px; }
 }
+@media (max-width: 480px) {
+  #find { grid-template-columns: minmax(0, 1fr) auto; }
+  #find > div:first-child { grid-column: 1 / -1; }
+}
 @media (max-width: 400px) {
   #search { grid-template-columns: minmax(0, 1fr); }
   #search button { justify-self: start; }
@@ -239,7 +247,7 @@ header { border-bottom: 1px solid var(--line); }
 </head>
 <body>
 <header><div class="masthead">
-  <svg viewBox="0 0 40 40" width="36" height="36" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="3" d="M4 29V12L20 4l16 8v16l-16 8zM4 12l16 9 16-9M20 21v15"/><circle fill="currentColor" cx="20" cy="12" r="3"/></svg>
+  <svg id="mark" viewBox="0 0 200 200" width="36" height="36" aria-hidden="true"><rect rx="28" width="200" height="200" fill="#2E5CFF"/><g fill="none" stroke="#fff" stroke-linejoin="round"><path stroke-width="11" d="M46 63L154 31V169L46 137ZM46 63L154 100L46 137"/><path fill="#2E5CFF" stroke-width="8" d="M24 100Q100 42 176 100Q100 158 24 100Z"/></g><circle fill="#fff" cx="100" cy="100" r="18"/></svg>
   <strong>Polywitness</strong><small>Local · Read only</small>
   <div class="switch" role="group" aria-label="Appearance">
     <button id="light" type="button">Light</button><button id="dark" type="button">Dark</button>
@@ -279,7 +287,7 @@ header { border-bottom: 1px solid var(--line); }
             <p class="notes" id="selectedMarket" aria-hidden="true"></p>
           </div>
           <div class="market-field" id="timeline" hidden>
-            <div class="line"><label for="scrub">Replay position</label><output id="position" for="scrub"></output></div>
+            <div class="line"><label for="scrub">Replay position</label><output id="position" for="scrub" aria-live="off"></output></div>
             <input type="range" id="scrub" step="1" aria-describedby="range">
           </div>
           <div class="market-field" id="stops" role="group" aria-label="Replay shortcuts">
@@ -357,19 +365,27 @@ header { border-bottom: 1px solid var(--line); }
     <section id="activityPanel" hidden>
           <div class="line ledger-head">
             <h2 id="ledgerTitle">Activity ledger</h2>
-            <label>Action <select id="action"><option value="">All actions</option><option>BUY</option><option>SELL</option></select></label>
+            <button type="button" id="export">Download CSV</button>
           </div>
+          <form id="find">
+            <div><label for="action">Action</label><select id="action"></select></div>
+            <div><label for="term">Search saved rows</label><input id="term" maxlength="200" autocomplete="off" spellcheck="false" placeholder="Market, outcome or transaction"></div>
+            <button type="submit">Search</button>
+          </form>
           <p class="notes" role="status" id="matches"></p>
-          <p class="notes" id="ledgerNote"></p>
           <div class="scroll" id="ledger" role="region" aria-labelledby="ledgerTitle" tabindex="0"></div>
+          <div class="line" id="pager" role="group" aria-label="Ledger pages" hidden>
+            <button type="button" id="newer">Newer rows</button><button type="button" id="older">Older rows</button>
+          </div>
     </section>
   </div>
-  <footer>Cash floor assigns no value to open shares. Venue marks exclude unpriced positions. All amounts are in USDC.</footer>
+  <footer>Cash floor assigns no value to open shares. Venue marks exclude unpriced positions. All amounts are in USDC.<br>Independent open-source project. Not affiliated with or endorsed by Polymarket.</footer>
 </main>
 <script>
 'use strict';
 const el = id => document.getElementById(id);
-const text = (id, value) => { el(id).textContent = value; };
+// Rewriting identical text can make a screen reader repeat a status message.
+const text = (id, value) => { if (el(id).textContent !== String(value)) el(id).textContent = value; };
 const node = (tag, value) => {
   const n = document.createElement(tag);
   n.textContent = value;
@@ -419,6 +435,7 @@ function auditPanels(available) {
 const unavailable = 'Not available';
 const amount = new Intl.NumberFormat('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 4});
 const tickAmount = new Intl.NumberFormat('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2});
+const exact = new Intl.NumberFormat('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 6});
 const count = new Intl.NumberFormat('en-US');
 const maxReceiveTime = Date.UTC(3001, 0, 1) - 1;
 const lookup = (labels, code, fallback) => Object.hasOwn(labels, code) ? labels[code] : fallback;
@@ -439,7 +456,7 @@ function utc(ms) {
   return new Date(ms).toISOString().replace('T', ' ').slice(0, -1);
 }
 
-async function get(path, params = {}, headers = {}) {
+async function get(path, params = {}, headers = {}, read = response => response.json()) {
   const query = new URLSearchParams(params);
   if (sample && path !== 'mode') query.set('demo', '1');
   let response;
@@ -450,7 +467,7 @@ async function get(path, params = {}, headers = {}) {
   }
   let data;
   try {
-    data = await response.json();
+    data = await (response.ok ? read(response) : response.json());
   } catch {
     if (response.ok) {
       throw Object.assign(new Error('The dashboard returned an unreadable reply.'), {reason: 'invalid_response'});
@@ -643,27 +660,109 @@ function showWallet(data) {
     [role, Number.isFinite(fills) ? count.format(fills) : unavailable, ...numbers]) : [];
   table('fees', ['Role', 'Count', 'Count %', 'USDC', 'Dollar %'], fees,
     'No fills with a visible fee classification.', {reflow: true, numericFrom: 1});
-  const rows = data.activity;
-  text('ledgerNote', data.activity_count > rows.length ?
-    'Showing newest ' + count.format(rows.length) + ' of ' + count.format(data.activity_count) + ' activity rows.' : '');
-  const filter = el('action');
-  filter.value = '';
-  filter.disabled = !rows.length;
-  filter.onchange = () => {
-    const visible = filter.value ? rows.filter(r => (r.side || r.type) === filter.value) : rows;
-    text('matches', filter.value ? visible.length + ' of ' + rows.length + ' loaded rows' : '');
-    renderLedger(visible, filter.value);
-  };
-  filter.onchange();
+  ledger = {id: data.ledger?.id, complete: data.ledger?.complete, action: '', q: ''};
+  ++ledgerRequest;
+  el('action').replaceChildren(...['', ...(data.ledger?.actions || [])].map(action => {
+    const option = node('option', action || 'All actions');
+    option.value = action;
+    return option;
+  }));
+  el('term').value = '';
+  for (const id of ['action', 'term', 'export']) el(id).disabled = !data.activity_count;
+  showRows({rows: data.activity, offset: 0, matched: data.activity_count, total: data.activity_count});
 }
 
-function renderLedger(rows, action) {
-  el('ledger').tabIndex = rows.length ? 0 : -1;
-  table('ledger', ['Date and time (UTC)', 'Action', 'Outcome', 'Shares', 'Price', 'USDC'], rows.map(r => [
-    (Number.isSafeInteger(r.timestamp) && utc(r.timestamp * 1000).slice(0, 19)) || unavailable,
-    r.side || r.type || unavailable, r.outcome || unavailable, num(r.size), num(r.price), num(r.usdc_size)
-  ]), action ? 'No matching actions in the loaded rows.' : 'No activity rows in the saved snapshot.', {reflow: true, numericFrom: 3});
+const pageRows = 200;
+let ledger = null;
+let ledgerRequest = 0;
+
+function showRows({rows, offset, matched, total}) {
+  ledger.offset = offset;
+  const filtered = ledger.action || ledger.q;
+  const range = matched > pageRows ? 'Rows ' + count.format(offset + 1) + ' to ' +
+    count.format(offset + rows.length) + ' of ' : '';
+  text('matches', !total ? '' : range + count.format(matched) +
+    (filtered ? ' matching, ' + count.format(total) + ' saved' : ' saved') + '. Newest first.' +
+    (ledger.complete ? '' : ' The saved history is incomplete.'));
+  const newer = el('newer'), older = el('older');
+  const active = document.activeElement;
+  el('pager').hidden = matched <= pageRows;
+  newer.disabled = offset === 0;
+  older.disabled = offset + pageRows >= matched;
+  // Disabling the button that was just pressed would drop keyboard focus.
+  if (active === newer && newer.disabled) older.focus();
+  if (active === older && older.disabled) newer.focus();
+  renderLedger(rows, filtered ? 'No saved rows match.' : ledger.complete ?
+    'No activity rows in the saved snapshot.' : 'No readable activity rows. The saved history is incomplete.');
 }
+
+function renderLedger(rows, empty) {
+  el('ledger').tabIndex = rows.length ? 0 : -1;
+  el('ledger').scrollTop = 0;
+  table('ledger', ['Date and time (UTC)', 'Action', 'Market', 'Outcome', 'Shares', 'Price', 'USDC'], rows.map(r => [
+    (Number.isSafeInteger(r.timestamp) && utc(r.timestamp * 1000).slice(0, 19)) || unavailable,
+    r.side || r.type || unavailable, r.title || unavailable, r.outcome || unavailable,
+    num(r.size, exact), num(r.price, exact), num(r.usdc_size, exact)
+  ]), empty, {reflow: true, numericFrom: 4});
+}
+
+async function loadRows(offset) {
+  if (!ledger?.id) return;
+  const source = ledger;
+  const request = ++ledgerRequest;
+  source.loading = true;
+  try {
+    const page = await get('ledger', {id: source.id, offset, action: source.action, q: source.q});
+    if (request === ledgerRequest) showRows(page);
+  } catch (error) {
+    if (request !== ledgerRequest) return;
+    if ([el('newer'), el('older')].includes(document.activeElement)) el('term').focus();
+    el('pager').hidden = true;
+    text('matches', error.message);
+    renderLedger([], 'The rows could not be loaded.');
+  } finally {
+    if (request === ledgerRequest) source.loading = false;
+  }
+}
+
+// The offset on screen means nothing to a filter that is still loading.
+function turnPage(step) {
+  if (ledger && !ledger.loading) return loadRows(Math.max(0, ledger.offset + step));
+}
+
+function findRows() {
+  if (!ledger) return;
+  ledger.action = el('action').value;
+  ledger.q = el('term').value.trim();
+  return loadRows(0);
+}
+el('action').onchange = findRows;
+el('find').onsubmit = event => {
+  event.preventDefault();
+  return findRows();
+};
+el('newer').onclick = () => turnPage(-pageRows);
+el('older').onclick = () => turnPage(pageRows);
+el('export').onclick = async () => {
+  if (!ledger?.id) return;
+  const source = ledger;
+  const {id, action, q} = source;
+  if (source.saving) return;
+  source.saving = true;
+  try {
+    const file = await get('ledger.csv', {id, action, q}, {}, response => response.blob());
+    if (source !== ledger) return;
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(file);
+    link.download = 'polywitness-ledger-' + id.slice(0, 12) + '.csv';
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 60000);
+  } catch (error) {
+    if (source === ledger) text('matches', 'The CSV was not saved. ' + error.message);
+  } finally {
+    source.saving = false;
+  }
+};
 
 const bookStates = {
   ok: 'Order book', dirty: 'Book needs a fresh snapshot', stale_conn: 'Feed connection lost',
@@ -889,7 +988,8 @@ function clearRange() {
   syncSlider();
 }
 function position(ms) {
-  const label = String(ms) + ' ms';
+  // The demo's clock starts at zero, so its short millisecond times read better.
+  const label = sample ? String(ms) + ' ms' : utc(Number(ms)) + ' UTC';
   text('position', label);
   scrub.setAttribute('aria-valuetext', label);
 }
@@ -1024,6 +1124,8 @@ function beginInspection(demo) {
   sample = demo;
   active = demo;
   pendingBook = 0;
+  ledger = null;
+  ++ledgerRequest;
   el('assets').replaceChildren();
   el('inspector').hidden = true;
   el('emptyTape').hidden = false;

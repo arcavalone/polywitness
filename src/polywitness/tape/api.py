@@ -94,7 +94,8 @@ class API:
 def send(handler, data, status=200, mime="application/json"):
     payload = data if isinstance(data, bytes) else json.dumps(data, allow_nan=False).encode()
     handler.send_response(status)
-    handler.send_header("Content-Type", mime + "; charset=utf-8")
+    text = "" if mime.startswith("image/") else "; charset=utf-8"
+    handler.send_header("Content-Type", mime + text)
     handler.send_header("Content-Length", str(len(payload)))
     handler.send_header("Cache-Control", "no-store")
     handler.send_header("X-Content-Type-Options", "nosniff")
@@ -133,17 +134,26 @@ class Handler(BaseHTTPRequestHandler):
         if len(hosts) != 1 or not allowed_host(hosts[0]):
             send(self, {"error": "invalid host"}, 400)
             return False
+        # Another website or local port cannot read a reply, but could keep the server
+        # busy. Following a link to the page itself still works.
+        if (
+            self.headers.get("Sec-Fetch-Site") in ("cross-site", "same-site")
+            and self.path.partition("?")[0] != "/"
+        ):
+            send(self, {"error": "cross-site request"}, 403)
+            return False
         return True
 
-    def answer(self, status, result):
+    def answer(self, status, result, mime="application/json"):
         with self.response_lock:
             if self.responded:
                 return
             self.responded = True
             if time.monotonic() >= self.expires:
                 status, result = 503, {"error": self.deadline_error, "reason": "deadline"}
+                mime = "application/json"
             try:
-                send(self, result, status)
+                send(self, result, status, mime=mime)
                 if status == 503:
                     self.connection.shutdown(socket.SHUT_WR)
             except OSError:

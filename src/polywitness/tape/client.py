@@ -15,11 +15,11 @@ class Client:
         parts = urlsplit(url)
         if (
             parts.scheme != "http"
-            or parts.hostname not in ("localhost", "127.0.0.1", "tape")
+            or parts.hostname not in ("localhost", "127.0.0.1", "::1", "tape")
             or parts.path not in ("", "/")
             or parts.query
             or parts.fragment
-            or parts.username
+            or parts.username is not None
         ):
             raise ValueError("expected local tape URL")
         self.url = url.rstrip("/")

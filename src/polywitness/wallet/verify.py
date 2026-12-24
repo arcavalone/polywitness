@@ -129,6 +129,9 @@ def verified_snapshot(
     meta, activity, snapshots, mismatches, unreadable, changed, combos = read_snapshot(
         directory(home, address)
     )
+    for owner in {str(row["proxy_wallet"]) for row in activity if row.get("proxy_wallet")}:
+        if owner.strip().lower() != address:
+            raise ValueError("This wallet folder holds rows from another wallet.")
     incomplete = []
     mark_incomplete = False
     coverage = {}

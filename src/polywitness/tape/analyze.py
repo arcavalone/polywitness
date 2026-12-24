@@ -25,11 +25,10 @@ from .repair import PENDING, with_pending
 
 def atomic(path, content):
     path.parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.NamedTemporaryFile(
-        "w", encoding="utf8", newline="\n", dir=path.parent, delete=False
-    ) as f:
+    data = content if isinstance(content, bytes) else content.encode("utf8")
+    with tempfile.NamedTemporaryFile("wb", dir=path.parent, delete=False) as f:
         tmp = Path(f.name)
-        f.write(content)
+        f.write(data)
     try:
         os.replace(tmp, path)
     finally:
@@ -268,7 +267,11 @@ def report(root, out, budget=60):
 
 
 def within_recording(root, out):
-    recording = Path(root).stat()
+    try:
+        recording = Path(root).stat()
+    except FileNotFoundError:
+        # The folder was moved during the analysis, so nothing rules out a match.
+        return True
     for directory in (out, *out.parents):
         try:
             if os.path.samestat(recording, directory.stat()):

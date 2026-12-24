@@ -107,6 +107,7 @@ def wallet(home):
                 token_id="1" if name == "Rain" else "2",
                 type="TRADE",
                 timestamp=FEE_ERA + i * 3600,
+                title="Rain by noon?",
                 outcome=name,
                 side=side,
                 size=size,

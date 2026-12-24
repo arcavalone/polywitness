@@ -55,6 +55,29 @@ class Stdio(unittest.TestCase):
         self.assertEqual(process.returncode, 0, process.stderr)
         return [json.loads(line) for line in replies]
 
+    def test_empty_arguments(self):
+        tools = Tools(self.root, Mock(get=Mock(return_value=[])))
+        reply = tools.call("list_markets", None)
+        self.assertFalse(reply.get("isError"), reply)
+        self.assertEqual(reply, tools.call("list_markets", {}))
+        text = tools.call("list_markets", ["x"])["content"][0]["text"]
+        self.assertIn("arguments must be an object", text)
+
+    def test_unknown_arguments(self):
+        tools = Tools(self.root)
+        for name, args, named in (
+            ("audit_wallet", dict(address=self.address, claim=5), "claim"),
+            ("list_markets", dict(asset="1"), "asset"),
+            ("get_activity", dict(address=self.address, offset=5), "cursor instead of offset"),
+        ):
+            with self.subTest(tool=name):
+                result = tools.call(name, args)
+                self.assertTrue(result["isError"])
+                text = result["content"][0]["text"]
+                self.assertIn("unknown argument", text)
+                self.assertIn(named, text)
+        self.assertFalse(tools.call("audit_wallet", dict(address=self.address))["isError"])
+
     def test_protocol(self):
         replies = self.send(
             [

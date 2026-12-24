@@ -478,6 +478,23 @@ class Format(unittest.TestCase):
         self.message((out / "validation_report.md").read_text(encoding="utf8"))
         self.assertEqual(output, f"{Path(out.name) / path.name}\n")
 
+    def test_analyze_moved_folder(self):
+        recorder.append(segment(self.root, 0), self.rows)
+        original = analyzer.analyze
+        out = self.root.with_name("moved-reports")
+
+        def moving(root, *args, **kwargs):
+            result = original(root, *args, **kwargs)
+            self.root.rename(self.root.with_name("moved"))
+            kwargs["_progress"].clear()
+            return dict(result, status="incomplete", reason="recording_changed")
+
+        with patch.object(analyzer, "analyze", moving):
+            result, path = analyzer.report_with_path(self.root, out)
+        self.assertEqual(result["reason"], "recording_changed")
+        self.assertIsNone(path)
+        self.assertFalse(out.exists())
+
     def test_analyze_outside_through_missing_directory(self):
         old_hour(self.root)
         before = hashes(self.root)

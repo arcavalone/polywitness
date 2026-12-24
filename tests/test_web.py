@@ -1,6 +1,9 @@
+import csv
 import http.client
+import io
 import json
 import os
+import re
 import socket
 import tempfile
 import threading
@@ -11,11 +14,13 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
+from urllib.parse import urlencode
 
 from polywitness.http import Response, TokenBucket, Urllib
 from polywitness.tape.api import Handler, Server
 from polywitness.tape.recorder import FORMAT_VERSION
-from polywitness.web.server import Dashboard, Page
+from polywitness.wallet.ledger import Ledger
+from polywitness.web.server import Dashboard, Ledgers, Page
 from tests.test_hygiene import violations
 from tests.wallet.fakev2 import Venue
 
@@ -146,6 +151,53 @@ class LocalPage(unittest.TestCase):
         self.assertFalse(self.fake.calls)
         self.assertEqual(Urllib().request(self.url + "/api/wallet").status, 400)
 
+    def test_icon(self):
+        page = Urllib().request(self.url + "/")
+        policy = page.headers["Content-Security-Policy"]
+        self.assertIn("default-src 'none'", policy)
+        self.assertIn("img-src 'self';", policy)
+        self.assertNotIn("data:", policy)
+        link = re.search(
+            r'<link rel="icon" type="image/png" href="([^"]+)">', page.body.decode()
+        )
+        self.assertIsNotNone(link)
+        icon = Urllib().request(self.url + link[1])
+        self.assertEqual(icon.status, 200)
+        self.assertEqual(icon.headers["Content-Type"], "image/png")
+        self.assertTrue(icon.body.startswith(b"\x89PNG\r\n"))
+        self.assertEqual(Urllib().request(self.url + "/index.html").status, 404)
+
+    def raw(self, server, path, **headers):
+        client = http.client.HTTPConnection(*server.server_address, timeout=3)
+        try:
+            client.request("GET", path, headers=headers)
+            reply = client.getresponse()
+            return reply.status, reply.read()
+        finally:
+            client.close()
+
+    def test_cross_site_requests(self):
+        site = {"Sec-Fetch-Site": "cross-site"}
+        refused = (403, b'{"error": "cross-site request"}')
+        for path in ("/api/tape/health", "/api/wallet?demo=1", "/icon.png", "//api/wallet"):
+            with self.subTest(path=path):
+                self.assertEqual(self.raw(self.server, path, **site), refused)
+        self.assertFalse(self.fake.calls)
+        for path in ("/", "/?from=link"):
+            self.assertEqual(self.raw(self.server, path, **site)[0], 200)
+        local = {"Sec-Fetch-Site": "same-site"}
+        self.assertEqual(self.raw(self.server, "/api/tape/health", **local), refused)
+        for value in ("same-origin", "none"):
+            headers = {"Sec-Fetch-Site": value}
+            self.assertEqual(self.raw(self.server, "/api/tape/health", **headers)[0], 200)
+        with Server(("127.0.0.1", 0), self.fake) as server:
+            threading.Thread(target=server.serve_forever, args=(0.01,), daemon=True).start()
+            try:
+                self.assertEqual(self.raw(server, "/health", **site), refused)
+                self.assertEqual(self.raw(server, "/health")[0], 200)
+            finally:
+                server.shutdown()
+
     def test_newest_activity(self):
         from polywitness.wallet.collector import collect, directory, save
         from tests.wallet.fakev2 import ADDRESS, account
@@ -160,14 +212,95 @@ class LocalPage(unittest.TestCase):
         )
         # Damaged files are still displayed alongside the incomplete receipt.
         rows = [
-            dict(timestamp=t, index=i)
+            dict(timestamp=t, size=i)
             for i, t in enumerate([None, 1, True, 4, 4, "9", 2.5, -1, 2])
         ]
         save(directory(self.app.root, ADDRESS), "activity", rows)
         view = self.app.wallet(ADDRESS, False)
         self.assertFalse(view["audit"]["complete"])
         self.assertEqual(view.get("activity_count"), len(rows))
-        self.assertEqual([r["index"] for r in view["activity"]], [3, 4, 8, 1, 0, 2, 5, 6, 7])
+        self.assertEqual([r["size"] for r in view["activity"]], [3, 4, 8, 1, 0, 2, 5, 6, 7])
+
+    def test_ledger_pages(self):
+        rows = [
+            dict(timestamp=i, type="TRADE", side="BUY", title=f"Market {i % 3}", size=i)
+            for i in range(450)
+        ]
+        rows[7].update(side="", type="REDEEM", transaction_hash="0xAbC7")
+        rows[8].update(condition_id="0xC0nd", token_id=0)
+        rows[0]["size"] = 1e-11
+        with patch("polywitness.web.server.verified_snapshot", return_value=({}, rows)):
+            view = self.wait_for_audit()
+        self.assertEqual(view["ledger"]["actions"], ["BUY", "REDEEM"])
+        self.assertIs(view["ledger"]["complete"], False)
+        key = view["ledger"]["id"]
+
+        def page(**params):
+            query = urlencode({"id": key, "demo": 1, **params})
+            reply = Urllib().request(self.url + "/api/ledger?" + query)
+            return reply.status, json.loads(reply.body)
+
+        numbers, times, offset = [], [], 0
+        while offset < 450:
+            status, data = page(offset=offset)
+            self.assertEqual((status, data["total"], data["matched"]), (200, 450, 450))
+            numbers += [row["row"] for row in data["rows"]]
+            times += [row["timestamp"] for row in data["rows"]]
+            offset += 200
+        self.assertEqual(numbers, list(range(1, 451)))
+        self.assertEqual(page()[1]["rows"], view["activity"])
+        self.assertEqual(page(offset=449)[1]["rows"][0]["size"], 1e-11)
+        self.assertEqual(times, list(range(449, -1, -1)))
+        self.assertEqual(page(offset=450)[1]["rows"], [])
+        self.assertEqual(page(q=" MARKET 1 ")[1]["matched"], 150)
+        self.assertEqual(page(q="market 1", action="REDEEM")[1]["rows"][0]["row"], 443)
+        self.assertEqual(page(q="0xabc7")[1]["matched"], 1)
+        self.assertEqual(page(q="0xc0nd")[1]["matched"], 1)
+        for bad in (dict(offset=-1), dict(offset="x"), dict(q="x" * 201)):
+            with self.subTest(bad=bad):
+                self.assertEqual(page(**bad)[0], 400)
+
+        reply = Urllib().request(
+            self.url + "/api/ledger.csv?" + urlencode(dict(id=key, action="REDEEM"))
+        )
+        self.assertEqual(reply.headers["Content-Type"], "text/csv; charset=utf-8")
+        saved = list(csv.DictReader(io.StringIO(reply.body.decode("utf-8-sig"))))
+        self.assertEqual(
+            [(r["row"], r["type"], r["ledger"]) for r in saved], [("443", "REDEEM", key)]
+        )
+
+        with patch("polywitness.wallet.ledger.time_left", side_effect=TimeoutError("late")):
+            self.assertEqual(
+                Urllib().request(self.url + f"/api/ledger.csv?id={key}").status, 503
+            )
+        for path in ("ledger", "ledger.csv"):
+            reply = Urllib().request(self.url + f"/api/{path}?id=unknown")
+            self.assertEqual(reply.status, 410)
+            self.assertEqual(json.loads(reply.body)["reason"], "ledger_gone")
+        self.assertEqual(page(id="")[0], 410)
+
+    def test_ledger_survives_later_audits(self):
+        ledgers = Ledgers()
+        made = [Ledger([dict(timestamp=i)] * 3, True) for i in range(9)]
+        for item in made[:8]:
+            ledgers.keep(item)
+        self.assertIs(ledgers.get(made[0].id), made[0])
+        ledgers.keep(made[8])
+        self.assertIs(ledgers.get(made[0].id), made[0])
+        self.assertIsNone(ledgers.get(made[1].id))
+        with patch("polywitness.web.server.LEDGER_ROWS", 7):
+            ledgers.keep(made[1])
+            self.assertEqual(list(ledgers.saved), [made[0].id, made[1].id])
+        with patch("polywitness.web.server.LEDGER_ROWS", 1):
+            ledgers.keep(made[2])
+            self.assertEqual(list(ledgers.saved), [made[2].id])
+
+    def test_cached_audit_restores_its_ledger(self):
+        key = self.wait_for_audit()["ledger"]["id"]
+        self.assertIsNotNone(self.app.ledgers.get(key))
+        self.app.ledgers.saved.clear()
+        self.assertEqual(self.wait_for_audit()["ledger"]["id"], key)
+        self.assertIsNotNone(self.app.ledgers.get(key))
 
     def test_full_cash_flow(self):
         def trade(timestamp, side, amount):
@@ -420,7 +553,9 @@ class LocalPage(unittest.TestCase):
         release = threading.Event()
         jobs = []
         try:
-            with patch.object(self.app, "audit_wallet", side_effect=lambda *_: release.wait(2)):
+            with patch.object(
+                self.app, "audit_wallet", side_effect=lambda *_: {} if release.wait(2) else None
+            ):
                 for address in (ADDRESS, self.app.example):
                     jobs.append(audits.start(self.app, root, address))
                 extra = audits.start(self.app, root, SIBLING)

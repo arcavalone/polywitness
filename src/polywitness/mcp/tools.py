@@ -76,6 +76,7 @@ TOOLS.extend(
         schema("analyze_recording", "Analyze the configured offline recording."),
     ]
 )
+ARGUMENTS = {tool["name"]: tool["inputSchema"]["properties"].keys() for tool in TOOLS}
 ROUTES = {
     "get_tape_health": "health",
     "get_book": "book",
@@ -92,6 +93,16 @@ class Tools:
         self.client = PolymarketClient()
 
     def invoke(self, name, args):
+        args = {} if args is None else args
+        if not isinstance(args, dict):
+            raise ValueError("arguments must be an object")
+        if name in ARGUMENTS and (extra := sorted(args.keys() - ARGUMENTS[name])):
+            hint = (
+                ", use cursor instead of offset"
+                if "offset" in extra and "cursor" in ARGUMENTS[name]
+                else ""
+            )
+            raise ValueError(f"unknown argument {', '.join(extra)}{hint}")
         if name == "audit_wallet":
             return verify(
                 self.root,
@@ -113,8 +124,6 @@ class Tools:
         endpoint = name.removeprefix("get_")
         if endpoint in ENDPOINTS and name.startswith("get_"):
             address = normalize_address(args["address"])
-            if "offset" in args:
-                raise ValueError("use cursor instead of offset")
             rows, following = self.client.page(
                 endpoint,
                 address,

@@ -57,7 +57,7 @@ def respond(line, tools):
         result = {"tools": TOOLS}
     elif method == "tools/call":
         try:
-            result = tools.call(params.get("name"), params.get("arguments", {}))
+            result = tools.call(params.get("name"), params.get("arguments"))
         except Exception:
             logging.exception("MCP tool failed")
             return error(identifier, -32603, "Internal error")

@@ -56,7 +56,7 @@ def main(argv=None):
                 ),
             )
     wallet = commands.add_parser("wallet").add_subparsers(dest="action", required=True)
-    for action in ("collect", "summary", "verify"):
+    for action in ("collect", "summary", "verify", "ledger"):
         sub = wallet.add_parser(action)
         sub.add_argument("address", nargs="?")
         sub.add_argument("--demo", action="store_true")
@@ -68,6 +68,12 @@ def main(argv=None):
                 help=f"Unix seconds for --claimed-pnl (1 through {MAX_CLOCK})",
             )
             sub.add_argument("--out", type=Path)
+        if action == "ledger":
+            sub.add_argument("--action", dest="kind", default="", metavar="ACTION")
+            sub.add_argument("--search", default="", metavar="TEXT")
+            sub.add_argument(
+                "--out", type=Path, required=True, help="CSV file to write or replace."
+            )
         if action == "collect":
             sub.add_argument(
                 "--page-size", type=int, help="Rows per cursor page (1 to 1000, default 1000)."
@@ -227,8 +233,9 @@ def wallet_command(args, cfg):
     from .demo.generate import wallet
     from .wallet.client import PolymarketClient
     from .wallet.collector import collect, directory, read
+    from .wallet.ledger import Ledger, newest_first
     from .wallet.report import render, write
-    from .wallet.verify import verify
+    from .wallet.verify import verified_snapshot, verify
 
     if bool(args.address) == args.demo:
         raise ValueError("provide one address or --demo")
@@ -245,6 +252,25 @@ def wallet_command(args, cfg):
                 claim_timestamp=args.claim_timestamp,
             )
             write(result, args.out or path)
+        elif args.action == "ledger":
+            from .tape.analyze import atomic
+
+            if args.out.resolve().is_relative_to((home() / "wallets").resolve()):
+                raise ValueError("--out must be outside the saved wallet folders")
+            receipt, activity = verified_snapshot(
+                root, address, default_fee_rate=cfg["default_fee_rate"]
+            )
+            complete = receipt["coverage"]["activity"]["complete"]
+            ledger = Ledger(newest_first(activity), complete)
+            matched, data = ledger.csv(args.kind, args.search)
+            atomic(args.out, data)
+            result = dict(
+                ledger=ledger.id,
+                rows=len(ledger.rows),
+                matched=matched,
+                history_complete=complete,
+                path=str(args.out),
+            )
         elif args.action == "collect":
             result = (
                 read(path, "meta")

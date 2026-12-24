@@ -19,12 +19,14 @@ from ..tape.client import Client, Recording
 from ..tape.recorder import InvalidRecording
 from ..wallet.client import PolymarketClient
 from ..wallet.collector import directory, local_files
+from ..wallet.ledger import Ledger, newest_first
 from ..wallet.normalize import INVALID, normalize_address, numeric
 from ..wallet.report import render
 from ..wallet.verify import verified_snapshot
 
 COMPUTING = {"status": "computing", "message": "Still computing the wallet audit."}
-LEDGER_LIMIT = 200
+CHART_BUCKETS = 200
+LEDGER_ROWS = 500_000
 
 
 def cash_flow(newest):
@@ -32,7 +34,7 @@ def cash_flow(newest):
     points = [(0, 0.0)]
     total = Decimal(0)
     trades = skipped = 0
-    width = max(1, (len(newest) + LEDGER_LIMIT - 1) // LEDGER_LIMIT)
+    width = max(1, (len(newest) + CHART_BUCKETS - 1) // CHART_BUCKETS)
     for batch in batched(reversed(newest), width):
         low = high = None
         for row in batch:
@@ -89,6 +91,28 @@ def fingerprint_folder(folder):
     return before, tuple(hashes)
 
 
+class Ledgers:
+    """Keep recent ledgers so every page and export comes from the audited rows."""
+
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.saved = OrderedDict()
+
+    def keep(self, ledger):
+        with self.lock:
+            self.saved.pop(ledger.id, None)
+            self.saved[ledger.id] = ledger
+            rows = sum(len(item.rows) for item in self.saved.values())
+            while len(self.saved) > 8 or (rows > LEDGER_ROWS and len(self.saved) > 1):
+                rows -= len(self.saved.popitem(last=False)[1].rows)
+
+    def get(self, key):
+        with self.lock:
+            if key in self.saved:
+                self.saved.move_to_end(key)
+            return self.saved.get(key)
+
+
 class WalletAudits:
     """Keep local verification and response encoding independent of request lifetimes."""
 
@@ -139,7 +163,12 @@ class WalletAudits:
         state = fingerprint_folder(path)
         if state is None or not any(local_files(path)):
             return None
-        if cached and type(cached[0]) is type(fee) and cached[:2] == (fee, state):
+        if (
+            cached
+            and type(cached[0]) is type(fee)
+            and cached[:2] == (fee, state)
+            and (cached[3] is None or app.ledgers.get(cached[3]))
+        ):
             return cached
         view = app.audit_wallet(root, address, fee)
         payload = render(view, strict=True).encode()
@@ -149,7 +178,7 @@ class WalletAudits:
             or fee != app.fee
         ):
             return None
-        return fee, state, payload
+        return fee, state, payload, view.get("ledger", {}).get("id")
 
 
 class Dashboard:
@@ -163,6 +192,7 @@ class Dashboard:
         self.example = wallet(self.demo_dir)
         self.client = PolymarketClient()
         self.audits = WalletAudits()
+        self.ledgers = Ledgers()
         # Each admitted request owns its permit through completion or expiry.
         self.workers = threading.BoundedSemaphore(8)
         # A custom transport may still be unwinding
@@ -190,15 +220,18 @@ class Dashboard:
 
     def audit_wallet(self, root, address, fee):
         receipt, activity = verified_snapshot(root, address, default_fee_rate=fee)
-
-        def timestamp(row):
-            value = row.get("timestamp")
-            return value if type(value) is int else 0
-
-        newest = sorted(activity, key=timestamp, reverse=True)
+        newest = newest_first(activity)
+        coverage = receipt.get("coverage", {}).get("activity", {})
+        ledger = Ledger(newest, coverage.get("complete"))
+        self.ledgers.keep(ledger)
         return {
             "audit": receipt,
-            "activity": newest[:LEDGER_LIMIT],
+            "ledger": {
+                "id": ledger.id,
+                "actions": ledger.actions,
+                "complete": ledger.complete,
+            },
+            "activity": ledger.page()["rows"],
             "activity_count": len(newest),
             "cash_flow": cash_flow(newest),
         }
@@ -208,7 +241,7 @@ class Page(Handler):
     def end_headers(self):
         self.send_header(
             "Content-Security-Policy",
-            "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'",
+            "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; img-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'",
         )
         self.send_header("Referrer-Policy", "no-referrer")
         super().end_headers()
@@ -230,7 +263,7 @@ class Page(Handler):
                 answer = None
             try:
                 if answer is not None:
-                    fee, state, payload = answer
+                    fee, state, payload, _ = answer
                     if (
                         state[0] == manifest(path)
                         and type(fee) is type(app.fee)
@@ -254,6 +287,12 @@ class Page(Handler):
                 files("polywitness.web").joinpath("static", "index.html").read_bytes(),
                 mime="text/html",
             )
+        if path == "/icon.png":
+            return send(
+                self,
+                files("polywitness.web").joinpath("static", "icon.png").read_bytes(),
+                mime="image/png",
+            )
         self.response_lock = threading.Lock()
         self.responded = False
         self.expires = time.monotonic() + self.server.deadline
@@ -275,12 +314,15 @@ class Page(Handler):
                 time_left()
                 status, data = self.dispatch(app, url)
                 time_left()
+                if isinstance(data, bytes):
+                    result.set_result((status, data, "text/csv"))
+                    return
                 text = (
                     render(data, strict=True)
                     if path == "/api/wallet"
                     else json.dumps(data, allow_nan=False)
                 )
-                result.set_result((status, text.encode()))
+                result.set_result((status, text.encode(), "application/json"))
             except Exception as exc:
                 result.set_exception(exc)
             finally:
@@ -297,7 +339,7 @@ class Page(Handler):
                 except Exception:
                     app.running.release()
                     raise
-                status, payload = result.result(timeout=max(0, self.expires - time.monotonic()))
+                status, *reply = result.result(timeout=max(0, self.expires - time.monotonic()))
             finally:
                 # Only this handler can reply. A late worker can finish privately.
                 app.workers.release()
@@ -311,7 +353,7 @@ class Page(Handler):
             return self.answer(400, {"error": str(exc)})
         except (OSError, RuntimeError) as exc:
             return self.answer(502, {"error": str(exc)})
-        self.answer(status, payload)
+        self.answer(status, *reply)
 
     def dispatch(self, app, url):
         params = {k: v[0] for k, v in parse_qs(url.query, max_num_fields=16).items()}
@@ -325,6 +367,17 @@ class Page(Handler):
             if any(local_files(path)):
                 return 202, COMPUTING
             return 200, data
+        if url.path in ("/api/ledger", "/api/ledger.csv"):
+            ledger = app.ledgers.get(params.get("id"))
+            if ledger is None:
+                return 410, {
+                    "error": "These rows are no longer loaded. Inspect the wallet again.",
+                    "reason": "ledger_gone",
+                }
+            action, search = params.get("action", ""), params.get("q", "")
+            if url.path.endswith(".csv"):
+                return 200, ledger.csv(action, search)[1]
+            return 200, ledger.page(int(params.get("offset", 0)), action, search)
         route = url.path.removeprefix("/api/tape/")
         if url.path.startswith("/api/tape/") and route in ROUTES:
             source = app.sample if example or app.demo else app.tape

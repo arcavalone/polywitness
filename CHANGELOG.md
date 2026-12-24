@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.3.0
+
+### Wallet ledger
+
+- The dashboard ledger now reaches every saved activity row, 200 at a time. It adds a market column, a filter by action and a search by market, outcome, transaction, condition or token. Before, only the newest 200 rows could be seen.
+- Download the matching rows as CSV from the dashboard, or with `polywitness wallet ledger`. Each row carries the ID of the full saved ledger, which changes if any value changes, and says whether the history is complete.
+
+### Dashboard
+
+- A new logo, header and browser tab icon. The README and the dashboard footer state that the project is independent of Polymarket.
+- The replay slider shows its time in UTC for a recording. The position label is no longer announced on top of the slider's own value, and a status message that has not changed is not written again.
+
+### Fixes
+
+- The dashboard and tape server refuse data requests that a browser marks as coming from another website or local port. Such a page could not read replies, but could keep the server busy.
+- `--tape-url` accepts the IPv6 loopback address and refuses a URL that carries only a password.
+- MCP tools return an error for an argument they do not know. They used to ignore it.
+- An audit refuses a wallet folder whose rows belong to another wallet.
+- `tape analyze` no longer fails with an unexplained error if the recording folder is moved while it runs.
+
 ## 0.2.0
 
 ### Dashboard

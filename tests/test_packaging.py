@@ -82,10 +82,33 @@ class Package(unittest.TestCase):
             "side by side when there is room to compare",
             "System sans-serif keeps labels legible and loads locally",
             "Marked net leads a local audit because it includes open shares",
-            "cube mark",
+            "wide eye mark",
             "stepped bid and ask",
         ):
             self.assertIn(phrase, design)
+
+    def test_independence_notice(self):
+        readme = content("README.md")
+        notice = (
+            "\n\n> Polywitness is an independent, open-source project for analyzing public "
+            "Polymarket data. It is not affiliated with, endorsed by, or sponsored by "
+            "Polymarket.\n\n[![CI]"
+        )
+        title, found, _ = readme.partition(notice)
+        self.assertTrue(found, "The notice belongs between the header and the CI badge")
+        self.assertRegex(
+            title, r"\A# !\[Polywitness\. [^\]]+\]\(\S+/docs/images/header\.png\)\Z"
+        )
+        self.assertTrue((ROOT / "docs/images/header.png").is_file())
+        page = content("src/polywitness/web/static/index.html")
+        footer = page.partition("<footer>")[2].partition("</footer>")[0]
+        self.assertIn("Cash floor assigns no value to open shares.", footer)
+        self.assertTrue(
+            footer.endswith(
+                "<br>Independent open-source project. "
+                "Not affiliated with or endorsed by Polymarket."
+            )
+        )
 
     def test_accounting_coverage(self):
         doc = content("README.md")
@@ -232,10 +255,12 @@ class Package(unittest.TestCase):
         self.assertEqual(spec["build-system"]["build-backend"], "setuptools.build_meta")
         self.assertEqual(spec["tool"]["ruff"]["target-version"], "py314")
         self.assertIn("web/static/*", spec["tool"]["setuptools"]["package-data"]["polywitness"])
-        self.assertTrue(files("polywitness.web").joinpath("static", "index.html").is_file())
+        for name in ("index.html", "icon.png"):
+            self.assertTrue(files("polywitness.web").joinpath("static", name).is_file())
         for path in (ROOT / "dist").glob("*.whl"):
             with zipfile.ZipFile(path) as wheel:
                 self.assertIn("polywitness/web/static/index.html", wheel.namelist())
+                self.assertIn("polywitness/web/static/icon.png", wheel.namelist())
                 for name in wheel.namelist():
                     self.assertNotIn(LOCAL, name)
                     self.assertNotIn("tests", name.split("/"))

@@ -11,7 +11,7 @@ on hover and press without animation.
 - **Layout.** The wallet and tape sit side by side when there is room to compare
   them. The desktop layout, called Terminal, places the tape beside the wallet, fills and ledger.
   At 850 CSS pixels or less, the Focus layout switches between Wallet, Tape and Activity.
-  The tabs share the same data and preserve the selected time and action filter. Metric cards and dense rows reflow to give each
+  The tabs share the same data and preserve the selected time and ledger filter. Metric cards and dense rows reflow to give each
   amount room on one line. The full selected market name wraps under the picker.
 - **Type.** System sans-serif keeps labels legible and loads locally. Tabular
   numerals align amounts in tables and keep changing values steady. The cash-flow
@@ -21,7 +21,8 @@ on hover and press without animation.
   with known prices and gives the broadest view of the wallet result. A notice
   beside it flags incomplete estimates. The public summary leads with venue
   position PnL, the return figure available from that source.
-- **Identity.** The cube mark identifies the tool. The stepped bid and ask
+- **Identity.** The wide eye mark, white on a blue tile in both themes, identifies the tool. It is also the
+  browser tab icon. The footer states that the project is independent of Polymarket. The stepped bid and ask
   silhouette introduces the market tape with a shape specific to its data.
 
 ## Replay
