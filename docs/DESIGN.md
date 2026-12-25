@@ -31,7 +31,7 @@ on hover and press without animation.
 
 ## Replay
 
-A recording reports the receive times of its first and last rows. The slider
+A recording reports its earliest and latest receive times. The slider
 previews milliseconds locally and requests a book on commit. An arrow key moves
 it by one hundredth of the range. A known range can
 contain gaps. Only the replay response determines whether depth is available.

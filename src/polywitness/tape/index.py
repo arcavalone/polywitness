@@ -678,9 +678,8 @@ def build(root, cache, hours=None, *, floor=3_000_000_000, progress=print):
                 budget.require(estimate)
             progress(f"Building {label(h)} UTC ({i}/{len(sources)})")
             try:
-                view = {n: identity(root, n) for n in (h - HOUR, h + HOUR)}
-                view[h] = key
-                ref = generate(root, cache, h, view, budget)
+                # The next hour can be growing. Replay validates each hour on its own.
+                ref = generate(root, cache, h, {h: key}, budget)
                 retire_partial(cache, h, root)
             except BudgetExceeded:
                 raise

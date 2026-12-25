@@ -10,6 +10,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from tests.collect_mutants import CASES as COLLECT_CASES
+from tests.follow_mutants import CASES as FOLLOW_CASES
 from tests.index_auto_mutants import CASES as AUTO_CASES
 from tests.index_block_mutants import CASES as BLOCK_CASES
 from tests.index_cli_mutants import CASES as CLI_CASES
@@ -29,6 +30,7 @@ CASES = [
     *REPLAY_CASES,
     *RESULT_CASES,
     *COLLECT_CASES,
+    *FOLLOW_CASES,
 ]
 
 
@@ -934,9 +936,9 @@ CASES.append(
     (
         "unbounded trade catalogue",
         "polywitness.tape.client",
-        "Recording.index",
+        "Catalogue.__init__",
         "deque(maxlen=TRADE_LIMIT)",
-        "deque()",
+        "deque(maxlen=2 * TRADE_LIMIT)",
         "tape.test_api.Queries.test_bounded_catalogue",
     )
 )
@@ -1005,14 +1007,68 @@ CASES.extend(
     ]
 )
 
+for name, target, before, after, test in (
+    ("no reply limit", "read_reply", "size > MAX_REPLY", "False", "limit"),
+    ("no limit on a known length", "read_reply", "reply.length > MAX_REPLY", "False", "limit"),
+    (
+        "reply limit off by one",
+        "read_reply",
+        "size > MAX_REPLY",
+        "size > MAX_REPLY - 1",
+        "limit",
+    ),
+    (
+        "memory reserved for the largest reply",
+        "read_reply",
+        "reply.read(PART)",
+        "reply.read(MAX_REPLY + 1)",
+        "small_reads",
+    ),
+    (
+        "known reply limit off by one",
+        "read_reply",
+        "reply.length > MAX_REPLY",
+        "reply.length >= MAX_REPLY",
+        "limit",
+    ),
+    (
+        "oversized reply read before it is refused",
+        "read_reply",
+        "        if reply.length > MAX_REPLY:\n            raise ReplyTooLarge\n        return reply.read()",
+        "        body = reply.read()\n        if len(body) > MAX_REPLY:\n            raise ReplyTooLarge\n        return body",
+        "large_length_is_refused_before_the_body",
+    ),
+    (
+        "short reply accepted",
+        "read_reply",
+        "return reply.read()",
+        "return reply.read(MAX_REPLY)",
+        "short_body",
+    ),
+):
+    CASES.append(
+        (name, "polywitness.http", target, before, after, "test_http.ReplySize.test_" + test)
+    )
+
+CASES.append(
+    (
+        "oversized venue reply reported as unexpected",
+        "polywitness.web.collect",
+        "Collections.collect",
+        "except RemoteError, ReplyTooLarge, ValueError:",
+        "except RemoteError, ValueError:",
+        "test_collect.Outcomes.test_venue_errors",
+    )
+)
+
 CASES.extend(
     [
         (
             "body inactivity timeout only",
             "polywitness.http",
             "Urllib.request",
-            "return Response(reply.status, reply.read()",
-            "timer.cancel(); return Response(reply.status, reply.read()",
+            "return Response(reply.status, read_reply(reply)",
+            "timer.cancel(); return Response(reply.status, read_reply(reply)",
             "test_web.LocalPage.test_trickle_deadline",
         ),
         (
@@ -1864,9 +1920,9 @@ CASES.append(
     (
         "forget corrupt catalogue identity",
         "polywitness.tape.client",
-        "Recording.ensure_index",
-        "if stamp(path) != previous:",
-        "if True:",
+        "Recording._unchanged",
+        "stamp(path) == previous",
+        "False",
         "test_web.LocalPage.test_corrupt_catalogue",
     )
 )
@@ -2045,7 +2101,7 @@ CASES.append(
     (
         "cache transient catalogue errors",
         "polywitness.tape.client",
-        "Recording.index",
+        "Recording._read",
         "if transient_read(exc):",
         "if False:",
         "tape.test_replay.Playback.test_transient_catalogue",
@@ -2056,9 +2112,9 @@ CASES.append(
     (
         "discard catalogue version diagnostics",
         "polywitness.tape.client",
-        "Recording.index",
-        "InvalidRecording(source, decode_reason(exc))",
-        "InvalidRecording(source)",
+        "Recording._read",
+        "InvalidRecording((path, source[:4]), decode_reason(exc))",
+        "InvalidRecording((path, source[:4]))",
         "test_web.LocalPage.test_trade_and_version_errors",
     )
 )

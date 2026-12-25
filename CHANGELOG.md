@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.6.0
+
+### Longer recordings
+
+- The dashboard and MCP tools follow a recording that is still growing. The end of the range, the latest book, new markets and trades appear without a restart. A time you chose stays where it is. Only new rows are read. If an older hour changes, everything is read again in the background while the page keeps showing the rows it has.
+- The range of a recording runs from its earliest to its latest receive time. Before, it used the first and last rows, which could be wrong after a clock change or in a merged recording.
+- `polywitness tape index build` can finish an hour while the next one is being recorded. Before, it skipped the hour with "source changed during build".
+- One HTTP reply can hold at most 64 MiB. A larger one is refused instead of filling memory.
+
 ## 0.5.0
 
 ### Collect from the dashboard

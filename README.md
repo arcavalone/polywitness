@@ -99,7 +99,7 @@ A claim can be earlier than the end of the snapshot if the wallet had no recorde
 
 ### Replay a book
 
-Choose an outcome to see its book. Leave the receive time blank for the latest book, or enter whole Unix milliseconds for a historical lookup. The page displays receive times in UTC and shows a range when both bounds are already known. A failed tape refresh clears the old book and leaves wallet messages visible. Drag the replay slider to move through a recording when both bounds are known. The dashboard follows the system light or dark setting until you choose Light or Dark for the open page. [Design notes](https://github.com/arcavalone/polywitness/blob/main/docs/DESIGN.md)
+Choose an outcome to see its book. Leave the receive time blank for the latest book, or enter whole Unix milliseconds for a historical lookup. The page displays receive times in UTC and shows a range when both bounds are already known. With `--recording`, the page follows a recording that is still growing. New rows usually appear within a few seconds, later on a very large recording. A failed tape refresh clears the old book and leaves wallet messages visible. Drag the replay slider to move through a recording when both bounds are known. The dashboard follows the system light or dark setting until you choose Light or Dark for the open page. [Design notes](https://github.com/arcavalone/polywitness/blob/main/docs/DESIGN.md)
 
 ## Command reference
 

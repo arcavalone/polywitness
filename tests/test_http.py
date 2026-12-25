@@ -1,12 +1,21 @@
+import io
 import os
 import socket
 import threading
 import time
 import unittest
 from concurrent.futures import ThreadPoolExecutor
+from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
-from polywitness.http import TokenBucket, Urllib, parse_retry_after, resolve
+from polywitness.http import (
+    ReplyTooLarge,
+    TokenBucket,
+    Urllib,
+    parse_retry_after,
+    read_reply,
+    resolve,
+)
 
 
 class HTTP(unittest.TestCase):
@@ -30,7 +39,7 @@ class HTTP(unittest.TestCase):
                 patch("http.client.HTTPConnection") as connection,
             ):
                 reply = connection.return_value.getresponse.return_value.__enter__.return_value
-                reply.status, reply.headers = 200, {}
+                reply.status, reply.headers, reply.length = 200, {}, 0
                 try:
                     result = Urllib().request("http://127.0.0.1/")
                 except OSError as exc:
@@ -202,3 +211,92 @@ class HTTP(unittest.TestCase):
                 Urllib().request("http://127.0.0.1/", timeout=0.05)
             self.assertIsInstance(raised.exception, TimeoutError)
             sock.close.assert_called_once()
+
+
+class ReplySize(unittest.TestCase):
+    """One raw reply from a loopback socket, with a small limit."""
+
+    LIMIT = 100
+
+    def reply(self, data):
+        def answer():
+            peer, _ = listener.accept()
+            with peer:
+                peer.settimeout(5)
+                peer.recv(65536)
+                try:
+                    peer.sendall(data)
+                except OSError:
+                    pass
+
+        with socket.create_server(("127.0.0.1", 0)) as listener:
+            listener.settimeout(5)
+            thread = threading.Thread(target=answer, daemon=True)
+            thread.start()
+            try:
+                with patch("polywitness.http.MAX_REPLY", self.LIMIT):
+                    port = listener.getsockname()[1]
+                    return Urllib().request(f"http://127.0.0.1:{port}/", timeout=5)
+            finally:
+                thread.join(5)
+
+    def replies(self, size, status=b"200 OK"):
+        body = b"x" * size
+        head = b"HTTP/1.1 " + status + b"\r\n"
+        chunks = b"".join(b"1\r\nx\r\n" for _ in range(size)) + b"0\r\n\r\n"
+        return dict(
+            length=head + b"Content-Length: %d\r\n\r\n" % size + body,
+            chunked=head + b"Transfer-Encoding: chunked\r\n\r\n" + chunks,
+            until_close=head + b"Connection: close\r\n\r\n" + body,
+        )
+
+    def test_limit(self):
+        for kind, data in self.replies(self.LIMIT).items():
+            with self.subTest(kind=kind, size="at the limit"):
+                try:
+                    body = self.reply(data).body
+                except ReplyTooLarge as exc:
+                    self.fail(str(exc))
+                self.assertEqual(body, b"x" * self.LIMIT)
+        for status in (b"200 OK", b"500 Error"):
+            for kind, data in self.replies(self.LIMIT + 1, status).items():
+                with self.subTest(kind=kind, status=status):
+                    refused = None
+                    try:
+                        self.reply(data)
+                    except ReplyTooLarge as exc:
+                        refused = str(exc)
+                    self.assertIsNotNone(refused, "an oversized reply was accepted")
+
+    def test_large_length_is_refused_before_the_body(self):
+        # Nothing follows the header. Reading the body would report a broken reply.
+        head = b"HTTP/1.1 200 OK\r\nContent-Length: 101\r\n\r\n"
+        refused = None
+        try:
+            self.reply(head)
+        except (ReplyTooLarge, OSError) as exc:
+            refused = type(exc)
+        self.assertIs(refused, ReplyTooLarge)
+
+    def test_small_reads(self):
+        # A read reserves the whole size it is asked for.
+        body = io.BytesIO(b"x" * 100)
+        asked = []
+
+        def read(size):
+            asked.append(size)
+            return body.read(size)
+
+        self.assertEqual(read_reply(SimpleNamespace(length=None, read=read)), b"x" * 100)
+        self.assertLessEqual(max(asked), 1024 * 1024)
+
+    def test_short_body(self):
+        whole = self.replies(50)
+        for kind in ("length", "chunked"):
+            with self.subTest(kind=kind):
+                failed = None
+                try:
+                    self.reply(whole[kind][:-10])
+                except OSError as exc:
+                    failed = str(exc)
+                self.assertEqual(failed, "invalid HTTP response")

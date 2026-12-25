@@ -190,8 +190,8 @@ CASES = [
         "omit replay index counters from recording health",
         "polywitness.tape.client",
         "Recording.get",
-        "**self.replay.health(),",
-        "",
+        "dict(answer, **self.replay.health())",
+        "answer",
         TEST + "test_consumers",
     ),
 ]

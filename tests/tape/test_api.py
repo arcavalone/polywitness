@@ -207,14 +207,14 @@ class Queries(unittest.TestCase):
             original = recorder.read
             calls = 0
 
-            def scan(path):
+            def scan(path, **options):
                 nonlocal calls
                 calls += 1
                 if calls == 1:
                     entered.set()
                     self.assertTrue(resume.wait(5))
                     raise OSError("truncated stream")
-                return original(path)
+                return original(path, **options)
 
             with patch.object(recorder, "read", scan), ThreadPoolExecutor(1) as pool:
                 first = pool.submit(source.get, "health")
@@ -316,7 +316,7 @@ class Queries(unittest.TestCase):
             append(segment(root, 0), rows())
             offline = Recording(root)
             health = offline.get("health")
-            self.assertEqual(len(offline.trades), 50000)
+            self.assertEqual(len(offline.catalogue.trades), 50000)
             self.assertEqual(offline.get("trades")[0]["t"], 3)
             self.assertTrue(health.get("catalogue_truncated"))
             changes = offline.get("states")["2"]

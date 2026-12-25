@@ -74,11 +74,21 @@ The ring and disk readers apply the same book transitions. Disk fallback seriali
 
 Ordinary replay scans the whole hour for interruptions and backdated gaps. It recognizes short, flat price changes by matching the entire row, including its version and session. These rows advance the continuity checks even for other assets and times after the query. For the requested book, replay can defer up to 4,096 changes of at most 1,024 bytes each: at most 4,194,304 bytes of row payload, plus Python object overhead. A later checkpoint at or before the query replaces that work. Otherwise replay applies the changes in order before the next event or final answer. Longer rows and unrecognized layouts take the full JSON path.
 
+### Following a growing recording
+
+The dashboard and MCP server keep one catalogue of a local recording: its markets, resolutions, trades, book states and the earliest and latest receive times. A request checks the size, modification time and identity of every hour file, at most every two seconds. If only the newest file grew or newer files appeared, the reader hashes the part of the newest file it has already read. If that part is unchanged, it reads only the rows after it. Only complete gzip members or lines are read, so a write in progress is not damage. An incomplete end of a file that is no longer changing is reported as damage.
+
+Moving an hour into the archive reads nothing again. Any other change to an older hour, a removed file or a different start of the newest file makes the reader read the whole recording again. A row that arrives for the previous hour after the next one has started has the same effect. The change check cannot see an older file rewritten in place with its size and modification time restored. Replay reads the files itself and does not rely on this check.
+
+One thread reads at a time. The next check waits at least four times as long as the last one took, up to a minute. Another full read waits at least four times as long as the last full read took. Until then the reader keeps the rows it has. After damage it looks again as soon as a file changes. A dashboard request waits up to one second for new rows and then answers from the catalogue it has. An MCP call waits for new rows, but not for a full read. The latest book of a growing recording is replayed again each time, so the recorder's automatic index matters most there.
+
+A row can carry a time that does not belong to its hour folder, if someone moved it there. The range includes that time, but replay looks for it in the folder of its own hour.
+
 ### Optional local replay index
 
 `polywitness tape index build --recording DIR --cache CACHE` selects closed UTC hours using the reader's live/archive and gzip/raw precedence. Repeat `--hour YYYY-MM-DDTHH` to narrow the selection. `tape index inspect --cache CACHE` lists the published generations and space used. `tape index verify --recording DIR --cache CACHE` checks the closed hours against their sources. A live prefix is checked by each lookup instead. `tape index remove --cache CACHE` accepts the same hour selection and removes old generations as well. The writer guard remains. Use an owner-controlled directory outside the recording and archive. Directory aliases and linked cache files cannot be used to write into the recording. Never import a cache from a recording supplier. Checksums cannot authenticate a pair of files replaced by someone controlling the account.
 
-The automatic builder follows only hours written or repaired by this recorder run. After each flush, the recorder makes the newest such hour available to its coordinator. One low-priority child folds complete gzip members without taking the journal writer lock. After the watermark and any pending start row clear an hour, the coordinator stops the live child before starting its final build. An explicit build accepts closed hours only.
+The automatic builder follows only hours written or repaired by this recorder run. After each flush, the recorder makes the newest such hour available to its coordinator. One low-priority child folds complete gzip members without taking the journal writer lock. After the watermark and any pending start row clear an hour, the coordinator stops the live child before starting its final build. An explicit build accepts closed hours only. Neither build depends on the hours beside its own, so the next hour can keep growing.
 
 One cache writer holds the guard. Estimates and per-write checks cover the 512 MiB cache, including old and staged files, and the free-space floor plus resume margin. Only automatic builds may evict other hours. The current prefix stays available until its replacement is complete. A `.part` publication identifies a generation, the live path, file identity, byte boundary and SHA-256. A `.ref` publication identifies the final generation. A different publication kind, a changed source, a pending repair or invalid data prevents reuse. Readers recheck a final publication if an open raced its retirement of the prefix.
 
@@ -91,6 +101,8 @@ The 64 MiB additional working-memory budget uses bounded reads and conservative 
 The offline analyzer streams rows. If it stops before reading the recording to the end, it writes reports only outside the recording folder. If it analyzed no rows, it leaves earlier reports in place unless it found damage or an unsupported version. If it finds that an hour moved or changed during the read, the reason is `recording_changed`. If a file cannot be opened or read, it is `unreadable_file`. Neither counts as damage. Completeness is the share of checkpoint rows per state. Its false-dirty estimate compares dirty depth with the next snapshot. Mirrored prints are complementary prices of equal size on different assets in one market within a second. These checks are diagnostics and do not establish venue completeness.
 
 ## HTTP and stdio
+
+Every HTTP client here refuses a reply above 64 MiB. A known length is refused before the body is read.
 
 Both servers require one Host header containing an IPv4 address, a bracketed IPv6 address, `localhost`, a name ending in `.localhost` or a single-label name such as `tape`, each with an optional port.
 

@@ -8,7 +8,7 @@ import traceback
 from contextvars import Context
 from urllib.parse import urlsplit
 
-from ..http import RemoteError, Urllib
+from ..http import RemoteError, ReplyTooLarge, Urllib
 from ..wallet.client import PolymarketClient
 from ..wallet.collector import (
     FILES,
@@ -244,7 +244,7 @@ class Collections:
             return "failed", "disk"
         except BlockingIOError:
             return "failed", "busy"
-        except RemoteError, ValueError:
+        except RemoteError, ReplyTooLarge, ValueError:
             return "failed", "venue"
         except OSError:
             return "failed", "venue" if job.venue_failed else "files"

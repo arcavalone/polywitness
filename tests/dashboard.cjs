@@ -70,7 +70,8 @@ function boot(hash = '') {
     }
   };
   page.window = page;
-  vm.runInNewContext(script, page, {timeout: 1000});
+  // Only a script that never ends should reach this. A busy test machine can pause for seconds.
+  vm.runInNewContext(script, page, {timeout: 10000});
   function take(url) {
     const request = pending.shift();
     assert.equal(request?.url, '/api/' + url, 'Unexpected dashboard request');
@@ -1283,6 +1284,6 @@ async function run() {
   await testCollection();
 }
 
-const timer = setTimeout(() => { throw Error('Unanswered synthetic request'); }, 5000);
+const timer = setTimeout(() => { throw Error('Unanswered synthetic request'); }, 30000);
 run().then(() => { clearTimeout(timer); console.log('Dashboard behavior passed'); })
      .catch(error => { clearTimeout(timer); console.error(error); process.exitCode = 1; });

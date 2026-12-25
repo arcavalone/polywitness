@@ -65,7 +65,7 @@ class Package(unittest.TestCase):
             ["node", str(ROOT / "tests/dashboard.cjs")],
             input=content("src/polywitness/web/static/index.html").encode("utf8"),
             capture_output=True,
-            timeout=15,
+            timeout=60,
             creationflags=FLAGS,
         )
         if result.returncode and b"AssertionError [ERR_ASSERTION]" not in result.stderr:

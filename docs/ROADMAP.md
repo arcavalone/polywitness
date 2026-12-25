@@ -11,13 +11,6 @@ From 1.0, these stay compatible until the next major version:
 - MCP tool names and arguments
 - the keys in `audit.json`, `validation_report.json` and the ledger CSV
 
-## 0.6: longer recordings
-
-- Follow a recording that is still growing without restarting the dashboard.
-- Take the replay range from the earliest and latest rows, even if a recording was merged out of order.
-- Let an explicit index build finish an hour while the next one is being recorded.
-- Limit the size of any single HTTP reply held in memory.
-
 ## Before 1.0
 
 - Test on macOS, real phones and with screen readers.

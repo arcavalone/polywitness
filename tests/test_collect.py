@@ -16,7 +16,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from polywitness.cli import main
-from polywitness.http import Response
+from polywitness.http import ReplyTooLarge, Response
 from polywitness.tape.api import Server
 from polywitness.wallet import collector
 from polywitness.wallet.collector import FILES, directory, file_for, read
@@ -231,7 +231,7 @@ class Outcomes(Case):
         with patch.object(Reader, "pause"):
             self.assertEqual(self.collect(), ("failed", "venue"))
         self.assertEqual(saved_state(self.folder), "resume")
-        for fault in (404, Response(200, b"<html>", {})):
+        for fault in (404, Response(200, b"<html>", {}), ReplyTooLarge()):
             with self.subTest(fault=fault):
                 self.venue.faults["trades", self.venue.counts["trades"] + 1] = fault
                 self.assertEqual(self.collect("resume"), ("failed", "venue"))

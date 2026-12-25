@@ -852,42 +852,70 @@ class Index(unittest.TestCase):
         self.assertEqual(self.reader.at("1", 3).get("reason"), "disk_floor")
 
     def test_neighbour_during_build(self):
-        append(self.path, self.rows)
-        next_hour = 2 * HOUR
-        append(segment(self.root, next_hour, False), [dict(v=2, type="watermark", t=next_hour)])
-        neighbour = segment(self.root, HOUR)
+        # The recorder writes the next hour and can archive the previous one.
+        current = segment(self.root, HOUR, False)
+        append(current, [dict(row, t=row["t"] + HOUR) for row in self.rows])
+        previous, following = segment(self.root, 0), segment(self.root, 2 * HOUR)
         compile_hour = index.compile_hour
         require = index.Budget.require
-
-        def changed(source, compressed, write, hour):
-            data = compile_hour(source, compressed, write, hour)
-            if hour == 0:
-                if neighbour.exists():
-                    neighbour.unlink()
-                else:
-                    append(neighbour, [gap(1, HOUR, 1, "disk_floor")])
-            return data
 
         def check_usage(budget, size):
             if self.cache.exists():
                 self.assertEqual(budget.used, sum(index.inventory(self.cache).values()))
             require(budget, size)
 
-        for neighbour_present in (False, True):
+        def appear():
+            append(following, [dict(v=2, type="watermark", t=2 * HOUR)])
+
+        def grow():
+            append(following, [gap(HOUR + 5, 2 * HOUR + 1, 1, "disk_floor")])
+
+        def move():
+            path = segment(self.root / "archive", 0)
+            path.parent.mkdir(parents=True)
+            previous.replace(path)
+
+        append(previous, [dict(v=2, type="watermark", t=1)])
+        for change_hour in (appear, grow, move):
+
+            def changed(*args):
+                data = compile_hour(*args)
+                change_hour()
+                return data
+
             with (
-                self.subTest(neighbour_present=neighbour_present),
+                self.subTest(change=change_hour.__name__),
                 patch.object(index, "compile_hour", changed),
                 patch.object(index.Budget, "require", check_usage),
             ):
-                self.assertEqual(neighbour.exists(), neighbour_present)
-                with self.assertRaisesRegex(ValueError, "source changed"):
-                    self.build(hours=[index.label(0), index.label(next_hour)])
+                refused = None
+                try:
+                    self.build(hours=[index.label(HOUR)])
+                except ValueError as exc:
+                    refused = str(exc)
+                self.assertIsNone(refused)
                 self.assertEqual(
-                    list(index.inspect(self.cache)["hours"]), [index.label(next_hour)]
+                    list(index.verify(self.root, self.cache)["hours"]), [index.label(HOUR)]
                 )
-                self.assertEqual(len(list(self.cache.glob("*.pwi"))), 1)
                 self.assertFalse(list(self.cache.glob("*.tmp")))
-                index.remove(self.cache)
+        # The loss written during a build still reaches the earlier answer.
+        self.assertEqual(self.reader.at("1", HOUR + 7).get("reason"), "disk_floor")
+        self.outcome("used")
+        self.assertEqual(self.reader.at("1", HOUR + 3)["state"], "ok")
+
+    def test_hour_changed_during_build(self):
+        append(self.path, self.rows)
+        compile_hour = index.compile_hour
+
+        def changed(*args):
+            data = compile_hour(*args)
+            append(self.path, [dict(v=2, type="watermark", t=20)])
+            return data
+
+        with patch.object(index, "compile_hour", changed):
+            with self.assertRaisesRegex(ValueError, "source changed"):
+                self.build()
+        self.assertFalse(list(self.cache.glob("*.ref")))
 
     def test_digest_during_build(self):
         append(self.path, self.rows)

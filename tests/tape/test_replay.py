@@ -3067,7 +3067,11 @@ class Playback(unittest.TestCase):
                         reader.get("health")
                     self.assertIsNone(reader.loading)
                     for _ in range(2):
-                        self.assertEqual(reader.get("health")["assets"], 1)
+                        try:
+                            health = reader.get("health")
+                        except ValueError as exc:
+                            self.fail(f"a passing error was kept: {exc}")
+                        self.assertEqual(health["assets"], 1)
                     self.assertEqual(len(attempts), 2)
 
     def test_transient_during_cached_gap_check(self):

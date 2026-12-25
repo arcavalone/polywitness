@@ -59,7 +59,19 @@ mutation(
 mutation(
     "digest_during_build", "staged_version", "digest(stream, lambda: None) != expected", "False"
 )
-mutation("neighbour_during_build", "generate", "identity(root, h) != key", "False")
+for neighbour in ("h - HOUR", "h + HOUR"):
+    mutation(
+        "neighbour_during_build",
+        "build",
+        "{h: key}",
+        f"{{h: key, {neighbour}: identity(root, {neighbour})}}",
+    )
+mutation(
+    "hour_changed_during_build",
+    "generate",
+    'digest(raw, lambda: None) != ref["sha256"]',
+    "False",
+)
 mutation("interrupted", "generate", "if staged and not published:", "if False:")
 mutation("interrupted", "generate", "if created and not published:", "if False:")
 mutation("ref_guards", "publication", "regular(path) > REF_LIMIT", "False")

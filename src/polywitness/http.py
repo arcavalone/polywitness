@@ -18,6 +18,9 @@ from urllib.parse import urlsplit
 from . import __version__
 
 AGENT = f"polywitness/{__version__}"
+# The most one reply may hold in memory, well above any page these clients request.
+MAX_REPLY = 64 * 1024 * 1024
+PART = 256 * 1024
 
 
 request_deadline = ContextVar("request_deadline", default=None)
@@ -50,6 +53,30 @@ class RemoteError(RuntimeError):
         self.status = response.status
         self.body = response.body.decode("utf8", "replace")
         super().__init__(f"HTTP {self.status} {self.body}")
+
+
+class ReplyTooLarge(RuntimeError):
+    """Not an OSError: asking again would only download the same reply again."""
+
+    def __init__(self):
+        super().__init__(f"The server's reply is larger than {MAX_REPLY >> 20} MiB.")
+
+
+def read_reply(reply):
+    # A known length is refused before the body. read(n) would accept a body
+    # that ends early, so only use it where the length is unknown.
+    if reply.length is not None:
+        if reply.length > MAX_REPLY:
+            raise ReplyTooLarge
+        return reply.read()
+    # In parts, because a read reserves the whole size it is asked for.
+    parts, size = [], 0
+    while part := reply.read(PART):
+        size += len(part)
+        if size > MAX_REPLY:
+            raise ReplyTooLarge
+        parts.append(part)
+    return b"".join(parts)
 
 
 class Transport(Protocol):
@@ -186,7 +213,7 @@ class Urllib:
             conn.sock = sock
             conn.request(method, target, body, headers)
             with conn.getresponse() as reply:
-                return Response(reply.status, reply.read(), dict(reply.headers.items()))
+                return Response(reply.status, read_reply(reply), dict(reply.headers.items()))
         except http.client.HTTPException as exc:
             raise OSError("invalid HTTP response") from exc
         finally:
