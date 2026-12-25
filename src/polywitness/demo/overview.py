@@ -25,6 +25,7 @@ RESULTS = [
 
 def held(address, token, title, outcome, size, average, price, **extra):
     paid = round(size * average, 2)
+    fee = round(paid * 0.01, 2)
     return dict(
         dict(
             proxy_wallet=address,
@@ -36,7 +37,9 @@ def held(address, token, title, outcome, size, average, price, **extra):
             current_price=price,
             current_value=round(size * price, 2),
             entry_cost_usdc=paid,
-            entry_fees_usdc=round(paid * 0.01, 2),
+            entry_fees_usdc=fee,
+            total_cost_usdc=round(paid + fee, 2),
+            redeemable=False,
             unrealized_pnl=round(size * price - paid, 2),
         ),
         **extra,
@@ -111,7 +114,17 @@ class DemoVenue(PolymarketClient):
                     wallet, "4", snow, "Clear", 0, 0.6, 0, entry_cost_usdc=12, realized_pnl=-12
                 ),
             ]
-        redeem = dict(day=12, type="REDEEM", title=snow, size=200, usdc_size=200)
+        # These add up to the all-time figures above.
+        payments = [
+            dict(day=day, type=kind, title=title, size=amount, usdc_size=amount)
+            for day, kind, title, amount in (
+                (12, "REDEEM", snow, 200),
+                (10, "REWARD", rain, 1.6),
+                (9, "MAKER_REBATE", rain, 0.85),
+                (6, "REWARD", rain, 2.5),
+                (5, "MAKER_REBATE", rain, 1.5),
+            )
+        ]
         fills = [
             (9, "SELL", rain, "Rain", 25, 0.58),
             (5, "BUY", rain, "Rain", 130, 0.4),
@@ -119,21 +132,23 @@ class DemoVenue(PolymarketClient):
             (2, "BUY", snow, "Clear", 20, 0.6),
             (1, "BUY", snow, "Snow", 200, 0.35),
         ]
-        rows = [] if route == "trades" else [redeem]
-        if params.get("type") != "REDEEM":
-            rows += [
-                dict(
-                    day=day,
-                    type="TRADE",
-                    side=side,
-                    title=title,
-                    outcome=outcome,
-                    size=size,
-                    price=price,
-                    usdc_size=round(size * price, 2),
-                )
-                for day, side, title, outcome, size, price in fills
-            ]
+        rows = [] if route == "trades" else payments
+        rows += [
+            dict(
+                day=day,
+                type="TRADE",
+                side=side,
+                title=title,
+                outcome=outcome,
+                size=size,
+                price=price,
+                usdc_size=round(size * price, 2),
+            )
+            for day, side, title, outcome, size, price in fills
+        ]
+        rows.sort(key=lambda row: -row["day"])
         return [
-            dict(row, proxy_wallet=wallet, timestamp=FEE_ERA + row["day"] * DAY) for row in rows
+            dict(row, proxy_wallet=wallet, timestamp=FEE_ERA + row["day"] * DAY)
+            for row in rows
+            if params.get("type") in (None, row["type"])
         ]

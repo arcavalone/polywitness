@@ -126,6 +126,10 @@ class Handler(BaseHTTPRequestHandler):
     server_version = "polywitness"
     deadline_error = "busy"
 
+    @classmethod
+    def check(cls):
+        """Called once before a server starts. A subclass may refuse its settings here."""
+
     def log_message(self, *args):
         pass
 
@@ -203,6 +207,7 @@ class Server(ThreadingHTTPServer):
 
     def __init__(self, address, api, slots=8, handler=Handler):
         check_bind(address[0])
+        handler.check()
         self.api = api
         self.slots = threading.BoundedSemaphore(slots)
         super().__init__(address, handler)

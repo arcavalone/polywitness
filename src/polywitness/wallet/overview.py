@@ -9,14 +9,15 @@ from decimal import Decimal
 from urllib.parse import urlsplit
 
 from ..http import Offline, RemoteError, time_left
-from .client import DATA, PROFILE
+from .client import DATA, PAGE_MAX, PROFILE
 from .normalize import INVALID, normalize_address, numeric
 
 FAILED = "Polymarket did not return this part."
 PERIODS = ("day", "week", "month", "all")
 DAYS = dict(day=1, week=7, month=30)
 PAGE = 50
-REDEEMS = 500
+PAYMENT_PAGE = 500
+PAYMENTS = dict(redeems="REDEEM", rewards="REWARD", maker="MAKER_REBATE", taker="TAKER_REBATE")
 PICTURE_HOST = "polymarket-upload.s3.us-east-2.amazonaws.com"
 PICTURE_BYTES = 2 * 1024 * 1024
 
@@ -25,7 +26,7 @@ KINDS = dict(
     open=(
         "positions",
         "CURRENT_VALUE",
-        ("title", "event_slug", "outcome", "token_id"),
+        ("title", "event_slug", "slug", "outcome", "token_id"),
         dict(
             size="current_size",
             average="avg_price",
@@ -38,19 +39,19 @@ KINDS = dict(
     closed=(
         "closed_positions",
         "TIMESTAMP",
-        ("title", "event_slug", "outcome", "token_id"),
+        ("title", "event_slug", "slug", "outcome", "token_id"),
         dict(bought="entry_cost_usdc", average="avg_price", pnl="realized_pnl"),
     ),
     activity=(
         "activity",
         None,
-        ("title", "event_slug", "type", "side"),
+        ("title", "event_slug", "slug", "outcome", "type", "side"),
         dict(cash="usdc_size", size="size"),
     ),
     trades=(
         "trades",
         None,
-        ("title", "event_slug", "outcome", "side"),
+        ("title", "event_slug", "slug", "outcome", "side"),
         dict(price="price", size="size"),
     ),
 )
@@ -219,24 +220,52 @@ def rows(client, address, kind, cursor):
     return dict(rows=shown, excluded=len(found) - len(kept), next=following)
 
 
-def redeems(client, address):
+def extras(client, address, part):
+    """Read one page of open positions, or of one kind of payment, and add it up."""
+    if part != "open" and part not in PAYMENTS:
+        raise ValueError("unknown part of the extras")
     address = normalize_address(address)
-    found, following = client.page("activity", address, REDEEMS, activity_type="REDEEM")
+    if part == "open":
+        found, following = client.page("positions", address, PAGE_MAX, sort="CURRENT_VALUE")
+    else:
+        found, following = client.page(
+            "activity", address, PAYMENT_PAGE, activity_type=PAYMENTS[part]
+        )
     kept = owned(found, address)
     excluded = len(found) - len(kept)
-    try:
-        if excluded and not kept:
-            raise ValueError("no usable redeem")
-        total = float(
-            sum((numeric(row.get("usdc_size"), exact=True) for row in kept), Decimal(0))
-        )
-    except INVALID:
-        total = None
+
+    def total(rows, *fields, signed=True):
+        """The first field less the others. One unreadable amount leaves it unknown."""
+        try:
+            if excluded and not kept:
+                raise ValueError("no usable row")
+            sums = [
+                sum(
+                    (numeric(row.get(field), signed=signed, exact=True) for row in rows),
+                    Decimal(),
+                )
+                for field in fields
+            ]
+        except INVALID:
+            return None
+        return float(sums[0] - sum(sums[1:]))
+
+    answer = dict(
+        count=len(kept), complete=following is None and not excluded, excluded=excluded
+    )
+    if part != "open":
+        return dict(answer, total=total(kept, "usdc_size", signed=False))
+    ready = [row for row in kept if row.get("redeemable")]
+    value = total(ready, "current_value")
+    worthless = None if value is None else sum(not number(r["current_value"]) for r in ready)
+    redeemable = dict(count=len(ready), worthless=worthless, value=value)
+    if (excluded and not kept) or any(type(row.get("redeemable")) is not bool for row in kept):
+        redeemable = dict.fromkeys(redeemable)
     return dict(
-        count=len(kept),
-        total=total,
-        complete=following is None and not excluded,
-        excluded=excluded,
+        answer,
+        fees=total(kept, "entry_fees_usdc"),
+        implied=total(kept, "total_cost_usdc", "entry_cost_usdc"),
+        redeemable=redeemable,
     )
 
 

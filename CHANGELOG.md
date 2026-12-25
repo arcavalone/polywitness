@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.8.0
+
+### Wallets on Hyperliquid and Pump.fun
+
+- A **Site** menu on the wallet overview switches between Polymarket, Hyperliquid and Pump.fun. Each site has its own address check, and nothing is requested until you choose **Load**. The recorder and the audit still work with Polymarket only.
+- Hyperliquid shows the account value, profit after fees and funding with a chart, results by period, balances, account mode, positions, orders and the newest 2,000 fills. Positions and orders cover one exchange at a time, and the page names it.
+- Pump.fun shows the SOL balance, the coins held and, when you ask for them, trades on the bonding curve and PumpSwap. It shows no profit, because the free public data does not support a reliable figure.
+- Requests stay within limits for each service. A request body can go only to three listed read addresses.
+
+### A new wallet overview
+
+- The page has a new design, dark by default with a light switch, and a bar at the bottom on a phone. The profit chart follows real time and can show a line, steps or bars.
+- Four cards show fees, rebates, redeems and rewards. They include maker and taker rebates, entry fees on open positions and positions ready to redeem. A card says when it counted only part of a list.
+- **Refresh** reads the totals and the cards again. **Remember this wallet** is off by default and keeps the last site and address in your browser.
+
 ## 0.7.0
 
 ### Wallet overview

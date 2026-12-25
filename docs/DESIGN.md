@@ -31,14 +31,44 @@ on hover and press without animation.
 
 ## Wallet overview
 
-The overview is a separate page with its own look: a dark, compact profile with cards, a chart and one table. It
-starts dark and has a Light switch. The bar stays in view on a wide screen and scrolls away with the page at 980 CSS
-pixels or less, where every group becomes one column. Tables scroll inside their card, so the page never scrolls
-sideways.
+The overview is a separate page with its own look. It starts dark and has a Light switch. A labelled menu in the header
+chooses the site: Polymarket, Hyperliquid or Pump.fun. The profile and the
+profit chart stand side by side. Below them come four cards in one row: fees, rebates, redeems and rewards. The
+wallet records and the period comparison follow. The four cards stand two by two at 1200 CSS pixels or less, and the
+other groups become one column at 1000. At 740 or less the page has a bar at the bottom that shows one part at a time,
+table rows become stacked cards, and the four cards stand below the chart in Overview and alone in Payments. The page
+never scrolls sideways.
 
-The page shows Polymarket's figures and says so. The label beside the all-time result names what it includes. Green
+Totals of fees, rebates and rewards are Polymarket's own all-time figures. Counts, redeems and open positions come
+from one page of a list each, so a card names the newest or largest rows it counted when there are more. A sum of part
+of a list is never called a total. The parts load one after another, and a failed one leaves the others alone.
+**Refresh** reads them again together with the all-time totals, so a card never mixes old and new figures. The open list
+stays. If the new totals do not load, the old figures stay together. Finished positions worth $0 are counted apart, because a wallet can hold thousands.
+
+**Remember this wallet** is off by default. Ticking it keeps the site and the address in this browser and loads them at
+the next start. Clearing it removes both at once. The demo does not offer it
+and ignores what was kept.
+
+Changing the site empties the page at once, drops every late reply and sends nothing until **Load** is pressed. Each
+site keeps its own address in the box while the page is open. An address that fits another site gets a sentence that
+names that site. Parts that a site does not have are hidden, in the phone bar too.
+
+Hyperliquid keeps the layout, with three cards: balances, fees paid and account mode. The account value says that it
+includes vault deposits, and balances are never added to it. The fee card names the fills it counted, and says in
+words when rebates were larger than fees. Day, week and month draw their own histories. Each starts at zero, so the chart
+title becomes "Profit since" that start. Positions and
+orders name the one exchange they show. When the other exchanges cannot be listed, the page says so and offers no choice.
+
+Rows stay while the wallet does. A tab that is opened again shows them with the time they were read. **Load** and
+**Refresh** make the tabs read again, and Refresh leaves the open list on screen.
+
+Pump.fun has only the wallet card and the records. One sentence says why there is no profit figure. Trades wait for a
+press, because reading them is slow. Coins are shown by a short address. A press copies the full one, which is also its
+name for a screen reader. Each fee says whether it is already in the amount or comes on top.
+
+The page shows the site's figures and says so. The label beside the all-time result names what it includes. Green
 and red only repeat the sign of a figure, and an amount that rounds to zero has neither. Loading a wallet clears the
-one before it. Rows come before redeems, because redeems need the largest request.
+one before it. Rows come before the four cards, because the cards need the largest requests.
 
 ## Replay
 

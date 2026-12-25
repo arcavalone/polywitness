@@ -23,6 +23,9 @@ HOSTS = set(
         "data-api.polymarket.com",
         "ws-subscriptions-clob.polymarket.com",
         "docs.polymarket.com",
+        "polymarket-upload.s3.us-east-2.amazonaws.com",
+        "api.hyperliquid.xyz",
+        "api.mainnet-beta.solana.com",
         "github.com",
         "www.w3.org",
         "127.0.0.1",
@@ -30,6 +33,8 @@ HOSTS = set(
         "tape",
     ]
 )
+# Hosts that a document may link to. No code may name them.
+LINKS = {"app.hyperliquid.xyz"}
 FILES = re.compile(r"(?i)(?:^|/)\.env[^/]*$|\.(sqlite|db|pem|key|log)$")
 PATTERNS = {
     "number": r"\d{20,}",
@@ -80,7 +85,8 @@ def violations(name, raw, extra=()):
         if ip not in ("127.0.0.1", "0.0.0.0"):
             yield "ip"
     for link in re.findall(r"""(?i)\b[a-z][\w+.-]*://[^\s'"<>]+""", text):
-        if urlsplit(link).hostname not in HOSTS:
+        host = urlsplit(link).hostname
+        if host not in HOSTS and not (name.endswith(".md") and host in LINKS):
             yield "host"
     if name.startswith("src/") or "/polywitness/" in "/" + name:
         for label, pattern in SOURCE.items():
@@ -88,7 +94,7 @@ def violations(name, raw, extra=()):
                 for line in text.splitlines():
                     if re.search(pattern, line) and not (
                         re.search(r"""['"]POST['"]""", line)
-                        and ("/books" in line or "startsWith('collect/')" in line)
+                        and ("url in POSTS" in line or "startsWith('collect/')" in line)
                     ):
                         yield label
             elif re.search(pattern, text):
@@ -96,6 +102,14 @@ def violations(name, raw, extra=()):
     for pattern in extra:
         if re.search(pattern, text):
             yield "private"
+
+
+def own_text(name, raw, readme):
+    """Drop the description a build copies from README.md, which is scanned as itself."""
+    lines = raw.replace(b"\r\n", b"\n")
+    head, _, body = lines.partition(b"\n\n")
+    built = name.endswith((".dist-info/METADATA", "/PKG-INFO"))
+    return head if built and body.strip() == readme.strip() else raw
 
 
 def scan(release=False):
@@ -110,9 +124,10 @@ def scan(release=False):
     else:
         print("PRIVATE TERMS NOT CHECKED")
     problems = {}
+    readme = (ROOT / "README.md").read_bytes().replace(b"\r\n", b"\n")
 
     def check(name, data):
-        errors = set(violations(name, data, extra))
+        errors = set(violations(name, own_text(name, data, readme), extra))
         if errors:
             problems[name] = sorted(errors)
 
@@ -180,4 +195,15 @@ class Hygiene(unittest.TestCase):
             "'PUT'",
         ]:
             self.assertTrue(list(violations("src/a.py", value.encode())), value)
+        terms = ("https" + "://app.hyperliquid.xyz/terms").encode()
+        self.assertFalse(list(violations("README.md", terms)))
+        for name in ("src/a.py", "src/a.html", "tests/a.py"):
+            self.assertEqual(list(violations(name, terms)), ["host"])
+        for name in ("a-1.dist-info/METADATA", "a-1/PKG-INFO", "a-1/src/a.egg-info/PKG-INFO"):
+            built = b"Name: a\n\n" + terms + b"\n"
+            for raw in (built, built.replace(b"\n", b"\r\n")):
+                self.assertEqual(own_text(name, raw, terms), b"Name: a")
+            for raw in (terms + b"\n\n" + terms, built + b"more", b"Name: a\n" + terms):
+                self.assertIn("host", violations(name, own_text(name, raw, terms)))
+        self.assertEqual(own_text("a-1/src/a.py", built, terms), built)
         self.assertFalse(list(violations("file", ("0x" + "0" * 60 + "aa11").encode())))

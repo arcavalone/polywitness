@@ -62,20 +62,37 @@ Gamma discovery ---> WebSocket shards ---> ordered worker ---> memory ring
 Public wallet APIs ---> collector ---> snapshots + audit ---> CLI / MCP / dashboard 8710
 ```
 
-The dashboard polls the tape server from a separate process. Recording playback works without a running feed. The dashboard sends the wallet address in a request header and stores no address in the browser, apart from the single handover from the [overview](#wallet-overview) to the audit. A result page that you save does contain the address. Looking up an address without a local snapshot requests its public summary. Collection runs from the command line, or from the page if you [allow it](#collect-from-the-page).
+The dashboard polls the tape server from a separate process. Recording playback works without a running feed. The dashboard sends the wallet address in a request header and stores no address in the browser, apart from the single handover from the [overview](#wallet-overview) to the audit and the wallet you ask the overview to remember. A result page that you save does contain the address. Looking up an address without a local snapshot requests its public summary. Collection runs from the command line, or from the page if you [allow it](#collect-from-the-page).
 
 A large local audit may take longer than a dashboard request. The wallet route replies with HTTP 202 while the audit runs, and the page retries automatically. Marked net leads the local results and carries a notice when the estimate is incomplete. The cash-flow chart uses recorded buys and sells from the full saved activity, including trades older than the ledger rows on screen. The ledger opens on the newest 200 rows with UTC times. Page back to the first saved row, choose an action, or search every row by market, outcome, transaction, condition or token. **Download CSV** saves the rows that match, up to the whole history. If a very large download times out, use `polywitness wallet ledger`. Import the token column as text, because a spreadsheet can round long numbers. The dashboard rechecks the wallet folder and fee setting before reusing a response. Pages and downloads come from the rows read for the audit on screen, so a collection running at the same time cannot mix two histories. If those rows have left memory, the page asks you to inspect the wallet again. The dashboard keeps up to eight recent responses in memory, with at most two local audit workers and one computation per folder.
 
 ### Wallet overview
 
-Open http://127.0.0.1:8710/overview, or choose **Wallet overview** at the top of the page, to see the figures Polymarket itself reports for a wallet. They need no saved snapshot and are not audited here. **Audit this wallet** takes the same address to the audit page.
+Open http://127.0.0.1:8710/overview, or choose **Wallet overview** at the top of the page, to see the figures a site itself reports for a wallet. The **Site** menu offers Polymarket, Hyperliquid and Pump.fun. The figures need no saved snapshot and are not audited here. Changing the site clears the page and requests nothing until you choose **Load**. The recorder and the audit work with Polymarket only.
+
+**Not available** means that the site did not report a value. It never means zero. The address goes to the dashboard in a request header, and the dashboard asks the chosen site. The page itself contacts no other website. It keeps the site and the address only if you tick **Remember this wallet**. The browser then stores both and the page loads them at the next start. Clear the box to remove them. **Refresh** reads the totals again together with the cards, and leaves the open list as it is. A list you open again shows the rows already read, with the time. After a refresh, opening it reads them again.
+
+For Polymarket:
 
 - Profit or loss counts realized results and open positions at current prices, after fees and before rebates and rewards. The two parts are listed below the all-time total.
 - The day, week and month cards show the change in Polymarket's profit history since the date on the card, which is the newest point at least that old. A shorter history counts from its start. The line below gives Polymarket's leaderboard figure, which can be far off for a wallet that splits shares.
-- **Not available** means that Polymarket did not report a value. It never means zero.
-- Redeems cover at most the newest 500. The card says whether that is all of them. Combo positions, and activity that Polymarket lists only in its combo feed, are not in the tables or redeems.
-- The address goes to the dashboard in a request header. The page does not keep it, except to hand it to the audit page, which reads it once and removes it.
-- The dashboard fetches the profile picture, so the page contacts no other website.
+- Fees, rebates and rewards are Polymarket's all-time totals. Redeems, and the number of payments, cover at most the newest 500. Entry fees and positions ready to redeem cover at most the 1,000 largest open positions. The cards say when there may be more. Combo positions, and activity that Polymarket lists only in its combo feed, are not in the tables or redeems.
+- **Audit this wallet** hands the address to the audit page, which reads it once and removes it.
+- The dashboard fetches the profile picture for the page.
+
+For Hyperliquid:
+
+- The account value includes vault deposits. Spot balances have their own card and are never added to it. Profit is after fees and funding, and each period says since when it counts.
+- Positions and orders cover one exchange at a time. The page starts with the default exchange and lets you choose another. Fills cover every exchange, but only the newest 2,000 exist here. Their closed PnL is before fees.
+- **Fees paid** adds up only the fills you have loaded, and says how many and from which days.
+- Sub-accounts, staking and the trades of a vault are not covered. Hyperliquid has its own [terms of use](https://app.hyperliquid.xyz/terms). Check that they allow your use before you load a wallet.
+
+For Pump.fun:
+
+- The page shows the SOL balance, the coins held and the trades. It shows no profit, value or rank, because the free public data does not support a reliable profit figure.
+- Trades are read from a public Solana node when you choose **Read trades**. This is slow on purpose, because the node refuses faster reads. The page says how many transactions it read, could not read, or found failed.
+- Trades made through some trading services are recorded under the service's own account, so they may be missing.
+- Coins appear by address, because anyone can give a coin any name. A row says **Pump.fun coin** only when the trade itself proves it.
 
 ### Collect from the page
 

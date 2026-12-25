@@ -1,4 +1,5 @@
 import json
+import re
 import tempfile
 import threading
 import time
@@ -12,10 +13,12 @@ from urllib.parse import parse_qs, urlsplit
 
 from ..demo.generate import recording, wallet
 from ..demo.overview import DemoVenue
-from ..http import RemoteError, request_deadline, time_left
+from ..demo.sites import DemoHyperliquid, DemoSolana
+from ..http import Busy, Full, RemoteError, request_deadline, time_left
 from ..tape.api import ROUTES, Handler, Server, send
 from ..tape.client import Client, Recording
 from ..tape.recorder import InvalidRecording
+from ..wallet import hyperliquid, pumpfun
 from ..wallet.breakdown import Trace
 from ..wallet.claim import check
 from ..wallet.client import CursorRefused, PaginationError, PolymarketClient
@@ -23,7 +26,7 @@ from ..wallet.collector import directory, local_files
 from ..wallet.files import fingerprint_folder, manifest
 from ..wallet.ledger import audited
 from ..wallet.normalize import INVALID, normalize_address, numeric
-from ..wallet.overview import Pictures, overview, picture, picture_type, redeems, rows
+from ..wallet.overview import Pictures, extras, overview, picture, picture_type, rows
 from ..wallet.page import page
 from ..wallet.report import render
 from ..wallet.verify import verified_snapshot
@@ -35,6 +38,7 @@ CHART_BUCKETS = 200
 LEDGER_ROWS = 500_000
 PAGES = {"/": "index.html", "/overview": "overview.html"}
 PICTURE = "/api/overview/picture"
+PLAIN_PATH = re.compile(r"(?:/(?!\.)[\w.-]+)+", re.ASCII)
 
 
 def cash_flow(newest):
@@ -182,6 +186,11 @@ class Dashboard:
         self.client = PolymarketClient()
         self.venue = DemoVenue()
         self.pictures = Pictures()
+        # The other sites: how to read one, its client and its made-up wallet.
+        self.sites = dict(
+            hyperliquid=(hyperliquid, hyperliquid.HyperliquidClient(), DemoHyperliquid()),
+            pumpfun=(pumpfun, pumpfun.SolanaClient(), DemoSolana()),
+        )
         self.audits = WalletAudits()
         self.ledgers = Ledgers()
         # Each admitted request owns its permit through completion or expiry.
@@ -235,11 +244,26 @@ class Dashboard:
         }
 
 
+def plain_path(path):
+    """Refuse a manifest path that could not go into the page as it is."""
+    if not (isinstance(path, str) and PLAIN_PATH.fullmatch(path)):
+        raise ValueError("the manifest must be a plain path on this server")
+
+
 class Page(Handler):
+    # A desktop shell may subclass this page and name a manifest that it serves itself.
+    manifest = None
+
+    @classmethod
+    def check(cls):
+        if cls.manifest is not None:
+            plain_path(cls.manifest)
+
     def end_headers(self):
         self.send_header(
             "Content-Security-Policy",
-            "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; img-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'",
+            "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; img-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"
+            + ("; manifest-src 'self'" if self.manifest else ""),
         )
         self.send_header("Referrer-Policy", "no-referrer")
         super().end_headers()
@@ -306,11 +330,11 @@ class Page(Handler):
         url = urlsplit(self.path)
         path = url.path
         if path in PAGES:
-            return send(
-                self,
-                files("polywitness.web").joinpath("static", PAGES[path]).read_bytes(),
-                mime="text/html",
-            )
+            body = files("polywitness.web").joinpath("static", PAGES[path]).read_bytes()
+            if self.manifest:
+                link = f'<link rel="manifest" href="{self.manifest}">\n</head>'
+                body = body.replace(b"</head>", link.encode(), 1)
+            return send(self, body, mime="text/html")
         if path == "/icon.png":
             return send(
                 self,
@@ -461,6 +485,8 @@ class Page(Handler):
         return 404, {}
 
     def overview(self, app, path, params, demo):
+        if params.get("site", "polymarket") != "polymarket":
+            return self.other_site(app, path, params, demo)
         if path == PICTURE:
             data = picture(app.client.transport, app.pictures.find(params.get("t")))
             return (404, {}) if data is None else (200, data)
@@ -472,8 +498,8 @@ class Page(Handler):
                 clock = app.venue.now if demo else time.time
                 view = overview(client, address, app.pictures, clock)
                 return 200, dict(view, demo=demo)
-            if path == "/api/overview/redeems":
-                return 200, redeems(client, address)
+            if path == "/api/overview/extras":
+                return 200, extras(client, address, params.get("part"))
             if path == "/api/overview/rows":
                 return 200, rows(client, address, params.get("kind"), params.get("cursor"))
             return 404, {}
@@ -484,6 +510,35 @@ class Page(Handler):
             }
         except json.JSONDecodeError, UnicodeDecodeError, PaginationError, RemoteError:
             return 502, {"error": "Polymarket did not send usable data. Try again."}
+
+    def other_site(self, app, path, params, demo):
+        if params["site"] not in app.sites:
+            return 400, {"error": "unknown site"}
+        module, client, sample = app.sites[params["site"]]
+        self.deadline_error = f"{module.SITE} took too long to answer. Try again."
+        address = self.headers.get("X-Wallet", "")
+        if demo:
+            client, address = sample, sample.address
+        try:
+            if path == "/api/overview":
+                return 200, dict(module.overview(client, address), demo=demo)
+            if path == "/api/overview/rows":
+                chosen = [params.get("kind"), params.get("cursor")]
+                if module is hyperliquid:
+                    chosen.append(params.get("exchange"))
+                return 200, module.rows(client, address, *chosen)
+            return 404, {}
+        except Full:
+            message = f"{module.SITE} was not asked, because this dashboard limits its own requests. Wait a few seconds and try again."
+            return 503, {"error": message, "reason": "busy"}
+        except Busy:
+            message = f"{module.SITE} is busy. Try again in a minute."
+            return 503, {"error": message, "reason": "busy"}
+        except CursorRefused:
+            return 409, {
+                "error": "This list is no longer kept. Load the wallet again.",
+                "reason": "cursor_refused",
+            }
 
 
 def serve(

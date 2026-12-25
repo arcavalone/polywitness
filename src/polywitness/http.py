@@ -21,6 +21,12 @@ AGENT = f"polywitness/{__version__}"
 # The most one reply may hold in memory, well above any page these clients request.
 MAX_REPLY = 64 * 1024 * 1024
 PART = 256 * 1024
+# A request with a body goes to exactly one of these addresses, all of them reads.
+POSTS = {
+    "https://clob.polymarket.com/books",
+    "https://api.hyperliquid.xyz/info",
+    "https://api.mainnet-beta.solana.com/",
+}
 
 
 request_deadline = ContextVar("request_deadline", default=None)
@@ -151,7 +157,7 @@ class Urllib:
         expires = time.monotonic() + time_left(timeout)
         guard(url)
         parts = urlsplit(url)
-        method = "GET" if body is None else {"/books": "POST"}.get(parts.path)
+        method = "GET" if body is None else "POST" if url in POSTS else None
         if not parts.hostname or parts.scheme not in ("http", "https") or not method:
             raise ValueError("unsupported public endpoint")
         secure = parts.scheme == "https"
@@ -285,3 +291,44 @@ class TokenBucket:
         while delay := self.take():
             time.sleep(time_left(delay))
             time_left()
+
+
+class Busy(TimeoutError):
+    """The service, or its own limit here, has no room for this call now."""
+
+
+class Full(Busy):
+    """The limit kept here has no room. The service itself may be fine."""
+
+
+class Budget(TokenBucket):
+    """A limit counted in weight. A long wait is refused at once instead of slept."""
+
+    def __init__(self, rate, capacity=1, clock=time.monotonic, sleep=time.sleep):
+        super().__init__(rate, capacity, clock)
+        self.sleep = sleep
+
+    def refill(self):
+        """Call with the lock held."""
+        now = self.clock()
+        self.credit = min(self.capacity, self.credit + (now - self.last) * self.rate)
+        self.last = now
+
+    def spend(self, weight=1):
+        while True:
+            with self.lock:
+                self.refill()
+                if self.credit >= weight:
+                    self.credit -= weight
+                    return
+                delay = (weight - self.credit) / self.rate
+            left = time_left()
+            if left is not None and delay >= left:
+                raise Full("no room before the request deadline")
+            self.sleep(delay)
+
+    def charge(self, weight):
+        """Count what a reply turned out to cost. The next call waits for it."""
+        with self.lock:
+            self.refill()
+            self.credit -= weight

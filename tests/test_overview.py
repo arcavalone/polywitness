@@ -5,6 +5,7 @@ import tempfile
 import threading
 import time
 import unittest
+from importlib.resources import files
 from pathlib import Path
 from unittest.mock import Mock, patch
 from urllib.parse import urlencode
@@ -16,10 +17,10 @@ from polywitness.wallet.overview import (
     PICTURE_HOST,
     Pictures,
     changes,
+    extras,
     overview,
     picture,
     picture_type,
-    redeems,
     rows,
 )
 from polywitness.web.server import Dashboard, Page
@@ -363,6 +364,8 @@ class Shapes(unittest.TestCase):
             dict(
                 title="Rain by noon?",
                 event_slug="rain-by-noon",
+                slug=None,
+                outcome="Rain",
                 type="TRADE",
                 side="BUY",
                 cash=2.0,
@@ -374,14 +377,15 @@ class Shapes(unittest.TestCase):
         self.assertEqual(len(found["rows"]), 2)
         self.assertEqual(
             set(found["rows"][0]),
-            {"title", "event_slug", "outcome", "side", "price", "size", "timestamp"},
+            {"title", "event_slug", "slug", "outcome", "side", "price", "size", "timestamp"},
         )
         self.assertNotIn("sort_by", self.venue.queries("trades")[0])
 
     def test_position_fields(self):
-        self.venue.put(position("1", 5.5))
-        self.venue.put(position("2"), status="CLOSED")
+        self.venue.put(position("1", 5.5, slug="rain-market"))
+        self.venue.put(position("2", slug="rain-market"), status="CLOSED")
         common = dict(title="Rain by noon?", event_slug="rain-by-noon", outcome="Rain")
+        common["slug"] = "rain-market"
         [found] = rows(self.venue.client, ADDRESS, "open", None)["rows"]
         self.assertEqual(
             found,
@@ -413,25 +417,97 @@ class Shapes(unittest.TestCase):
         view = rows(pages(*found), ADDRESS, "open", None)
         self.assertEqual([r["token_id"] for r in view["rows"]], ["1", "2"])
         self.assertEqual(view["excluded"], 2)
-        view = redeems(pages(*found), ADDRESS)
-        self.assertEqual(view, dict(count=2, total=7.0, complete=False, excluded=2))
-        # Nothing usable is unknown, not zero.
-        view = redeems(pages(*found[2:]), ADDRESS)
-        self.assertEqual(view, dict(count=0, total=None, complete=False, excluded=2))
+        for part in ("redeems", "rewards", "maker", "taker"):
+            view = extras(pages(*found), ADDRESS, part)
+            self.assertEqual(view, dict(count=2, total=7.0, complete=False, excluded=2))
+            # Nothing usable is unknown, not zero.
+            view = extras(pages(*found[2:]), ADDRESS, part)
+            self.assertEqual(view, dict(count=0, total=None, complete=False, excluded=2))
+        view = extras(pages(*found), ADDRESS, "open")
+        self.assertEqual((view["count"], view["complete"], view["fees"]), (2, False, 0.4))
+        view = extras(pages(*found[2:]), ADDRESS, "open")
+        nothing = dict(count=None, worthless=None, value=None)
+        self.assertEqual(
+            view,
+            dict(count=0, complete=False, excluded=2, fees=None, implied=None)
+            | dict(redeemable=nothing),
+        )
 
-    def test_redeems(self):
-        self.venue.add(*(event(1000 + i, type="REDEEM", usdc_size=0.1) for i in range(500)))
-        self.venue.add(event(5000, usdc_size=99))
-        view = redeems(self.venue.client, ADDRESS)
-        self.assertEqual(view, dict(count=500, total=50.0, complete=True, excluded=0))
-        [sent] = self.venue.queries("activity")
-        self.assertEqual((sent["type"], sent["limit"]), ("REDEEM", "500"))
-        self.venue.add(event(6000, type="REDEEM", usdc_size=1))
-        view = redeems(self.venue.client, ADDRESS)
-        self.assertEqual((view["count"], view["complete"]), (500, False))
-        self.assertEqual(len(self.venue.queries("activity")), 2)
-        self.venue.add(event(7000, type="REDEEM", usdc_size=None))
-        self.assertIsNone(redeems(self.venue.client, ADDRESS)["total"])
+    def test_payments(self):
+        kinds = dict(
+            redeems="REDEEM", rewards="REWARD", maker="MAKER_REBATE", taker="TAKER_REBATE"
+        )
+        for part, kind in kinds.items():
+            with self.subTest(part=part):
+                self.venue.calls.clear()
+                self.venue.add(*(event(1000 + i, type=kind, usdc_size=0.1) for i in range(500)))
+                self.venue.add(event(5000, usdc_size=99))
+                view = extras(self.venue.client, ADDRESS, part)
+                self.assertEqual(view, dict(count=500, total=50.0, complete=True, excluded=0))
+                sent = self.venue.queries("activity")[-1]
+                self.assertEqual((sent["type"], sent["limit"]), (kind, "500"))
+                self.venue.add(event(6000, type=kind, usdc_size=1))
+                view = extras(self.venue.client, ADDRESS, part)
+                self.assertEqual((view["count"], view["complete"]), (500, False))
+                # One upstream page each.
+                self.assertEqual(len(self.venue.queries("activity")), 2)
+                for bad in (None, -1, True, "N/A"):
+                    self.venue.add(event(7000, type=kind, usdc_size=bad))
+                    self.assertIsNone(extras(self.venue.client, ADDRESS, part)["total"])
+                    self.venue.history["activity"].popitem()
+        for part in (None, "", "REWARD", "fees"):
+            with self.assertRaises(ValueError):
+                extras(self.venue.client, ADDRESS, part)
+
+    def test_open_extras(self):
+        def read():
+            return extras(self.venue.client, ADDRESS, "open")
+
+        ready = dict(count=0, worthless=0, value=0.0)
+        empty = dict(count=0, complete=True, excluded=0, fees=0.0, implied=0.0)
+        self.assertEqual(read(), dict(empty, redeemable=ready))
+        self.venue.put(
+            position("1", 5.5, entry_fees_usdc=0.1, total_cost_usdc=1.1, entry_cost_usdc=1),
+            position("2", 7.25, redeemable=True, entry_fees_usdc=0.2),
+            position("3", 0, redeemable=True, entry_fees_usdc="0.3"),
+            position("4", 0.001, redeemable=True, entry_fees_usdc=0),
+        )
+        view = read()
+        # Exact sums: 0.1 + 0.2 + 0.3 has no rounding error.
+        self.assertEqual((view["count"], view["fees"], view["implied"]), (4, 0.6, 0.7))
+        self.assertEqual(view["redeemable"], dict(count=3, worthless=1, value=7.251))
+        sent = self.venue.queries("positions")[-1]
+        expected = dict(user=ADDRESS, limit="1000", sort_by="CURRENT_VALUE")
+        expected.update(sort_direction="DESC", status="OPEN", include_archived="true")
+        self.assertEqual(sent, expected)
+        for field, name in (
+            ("entry_fees_usdc", "fees"),
+            ("total_cost_usdc", "implied"),
+            ("entry_cost_usdc", "implied"),
+        ):
+            for bad in (None, "N/A", True, float("nan")):
+                self.venue.put(position("5", **{field: bad}))
+                view = read()
+                self.assertIsNone(view[name])
+                self.assertIsNotNone(view[dict(fees="implied", implied="fees")[name]])
+        # A finished position without a readable value leaves only the values unknown.
+        with patch.object(
+            self.venue.client,
+            "page",
+            return_value=([position("6", None, redeemable=True)], None),
+        ):
+            self.assertEqual(read()["redeemable"], dict(count=1, worthless=None, value=None))
+        for bad in (None, "true", 1, 0):
+            self.venue.put(position("5", redeemable=bad))
+            view = read()
+            self.assertEqual(set(view["redeemable"].values()), {None}, bad)
+            self.assertEqual(view["count"], 5)
+
+    def test_many_open_positions(self):
+        self.venue.put(*(position(str(i), i, entry_fees_usdc=1) for i in range(1001)))
+        view = extras(self.venue.client, ADDRESS, "open")
+        self.assertEqual((view["count"], view["complete"], view["fees"]), (1000, False, 1000))
+        self.assertEqual(len(self.venue.queries("positions")), 1)
 
     def test_sort_allowlist(self):
         for endpoint, sort in (
@@ -636,10 +712,53 @@ class Routes(unittest.TestCase):
         self.assertFalse(list(violations("src/overview.html", body)))
         page = body.decode()
         self.assertIn("<title>Polywitness · Wallet overview</title>", page)
-        self.assertNotRegex(page, r"0x[\da-fA-F]{40}|localStorage|innerHTML|[?&]wallet=")
+        self.assertNotRegex(page, r"0x[\da-fA-F]{40}|innerHTML|[?&]wallet=")
         self.assertNotRegex(page, r'(?:src|href)="(?!/)')
         self.assertEqual(self.fetch("/overview.html")[0], 404)
         self.assertFalse(self.venue.calls)
+
+    def test_manifest(self):
+        plain = {path: self.fetch(path)[1:] for path in ("/", "/overview", "/api/mode")}
+        for headers, body in plain.values():
+            self.assertNotIn("manifest", headers["Content-Security-Policy"])
+            self.assertNotIn(b'rel="manifest"', body)
+        folder = files("polywitness.web").joinpath("static")
+        self.assertEqual(plain["/overview"][1], folder.joinpath("overview.html").read_bytes())
+        self.assertEqual(plain["/"][1], folder.joinpath("index.html").read_bytes())
+
+        class Shell(Page):
+            manifest = "/app/site.webmanifest"
+
+        self.server.RequestHandlerClass = Shell
+        link = b'<link rel="manifest" href="/app/site.webmanifest">\n'
+        for path, (headers, body) in plain.items():
+            _, found, changed = self.fetch(path)
+            policy = headers["Content-Security-Policy"] + "; manifest-src 'self'"
+            self.assertEqual(found["Content-Security-Policy"], policy)
+            self.assertEqual(changed.count(link), int(path != "/api/mode"))
+            self.assertEqual(changed.replace(link, b""), body)
+
+    def test_manifest_is_checked_once(self):
+        """A bad path stops the server before it takes the port."""
+
+        def start(path):
+            shell = type("Shell", (Page,), dict(manifest=path))
+            with Server(("127.0.0.1", 0), self.app, handler=shell) as server:
+                return server.server_port
+
+        for good in (None, "/a.webmanifest", "/app/site-1_x.json"):
+            self.assertTrue(start(good))
+        far = "https" + "://outside.invalid/a"
+        bad = ["", "/", "a", "//host/a", far, "/a?b", "/a#b", "/../a", "/a/../b", "/a/"]
+        bad += ['/a"b', "/a b", "/a>b", "/a\n", "/a\\b", "/%2e", "/\u00e9", b"/a", 1, False]
+        for path in bad:
+            with (
+                self.subTest(path=path),
+                self.assertRaisesRegex(ValueError, "manifest must be"),
+            ):
+                start(path)
+        with patch("socketserver.TCPServer.server_bind", side_effect=AssertionError("bound")):
+            self.assertRaises(ValueError, start, "a")
 
     def test_cross_site_link(self):
         for path, status in (
@@ -649,7 +768,7 @@ class Routes(unittest.TestCase):
             ("/overview.html", 403),
             ("/api/overview", 403),
             ("/api/overview/rows?kind=open", 403),
-            ("/api/overview/redeems", 403),
+            ("/api/overview/extras?part=open", 403),
             ("/api/overview/picture?t=x", 403),
         ):
             with self.subTest(path=path):
@@ -665,13 +784,22 @@ class Routes(unittest.TestCase):
         self.venue.put(position("1"))
         status, view = self.json("/api/overview/rows?kind=open")
         self.assertEqual((status, len(view["rows"]), view["next"]), (200, 1, None))
-        status, view = self.json("/api/overview/redeems")
+        status, view = self.json("/api/overview/extras?part=redeems")
         self.assertEqual((status, view["count"], view["total"]), (200, 0, 0))
-        for path in ("/api/overview", "/api/overview/rows?kind=open", "/api/overview/redeems"):
-            self.assertEqual(self.fetch(path, None)[0], 400)
-        for path in ("/api/overview/rows", "/api/overview/rows?kind=combos"):
-            self.assertEqual(self.fetch(path)[0], 400)
-        for path in ("/api/overview/", "/api/overview/other", "/api/overviews"):
+        status, view = self.json("/api/overview/extras?part=open")
+        self.assertEqual((status, view["count"], view["fees"]), (200, 1, 0.2))
+        for path in ("", "/rows?kind=open", "/extras?part=open", "/extras?part=maker"):
+            self.assertEqual(self.fetch("/api/overview" + path, None)[0], 400)
+        calls = len(self.venue.calls)
+        for path in ("rows", "rows?kind=combos", "extras", "extras?part=fees"):
+            self.assertEqual(self.fetch("/api/overview/" + path)[0], 400)
+        self.assertEqual(len(self.venue.calls), calls)
+        for path in (
+            "/api/overview/",
+            "/api/overview/other",
+            "/api/overview/redeems",
+            "/api/overviews",
+        ):
             self.assertEqual(self.fetch(path)[0], 404)
 
     def test_total_failure(self):
@@ -700,12 +828,12 @@ class Routes(unittest.TestCase):
     def test_unreadable_reply(self):
         for body in (b"<!doctype html>", b"\xff", b"{}", b'{"data": 1, "pagination": {}}'):
             self.venue.request = lambda *args, body=body, **kwargs: Response(200, body, {})
-            for path in ("/api/overview/rows?kind=open", "/api/overview/redeems"):
+            for path in ("/api/overview/rows?kind=open", "/api/overview/extras?part=taker"):
                 with self.subTest(body=body, path=path):
                     message = "Polymarket did not send usable data. Try again."
                     self.assertEqual(self.json(path), (502, {"error": message}))
         self.venue.request = lambda *args, **kwargs: reply("upstream words", 404)
-        for path in ("/api/overview/rows?kind=open", "/api/overview/redeems"):
+        for path in ("/api/overview/rows?kind=open", "/api/overview/extras?part=taker"):
             self.assertEqual(self.json(path), (502, {"error": message}))
         status, view = self.json("/api/overview")
         self.assertEqual((status, list(view)), (502, ["error"]))
@@ -810,7 +938,17 @@ class Routes(unittest.TestCase):
                 sizes[kind] = len(found["rows"])
                 # A made-up market has no page to link to.
                 self.assertEqual({r["event_slug"] for r in found["rows"]}, {None})
-            self.assertEqual(sizes, dict(open=2, closed=2, activity=6, trades=5))
-            status, found = self.json("/api/overview/redeems", None)
-            self.assertEqual((status, found.get("count"), found.get("total")), (200, 1, 200))
+            self.assertEqual(sizes, dict(open=2, closed=2, activity=10, trades=5))
+            found = {}
+            for part in ("open", "redeems", "rewards", "maker", "taker"):
+                status, found[part] = self.json("/api/overview/extras?part=" + part, None)
+                self.assertEqual((status, found[part].get("complete")), (200, True))
+            self.assertEqual((found["redeems"]["count"], found["redeems"]["total"]), (1, 200))
+            for part, name in (
+                ("rewards", "reward_income"),
+                ("maker", "maker_rebate"),
+                ("taker", "taker_rebate"),
+            ):
+                self.assertEqual(found[part]["total"], view["stats"][name])
+            self.assertEqual((found["open"]["fees"], found["open"]["implied"]), (0.77, 0.77))
             self.assertEqual(self.fetch("/api/overview/picture?t=x")[0], 404)

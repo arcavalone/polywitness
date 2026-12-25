@@ -20,6 +20,7 @@ from tests.overview_mutants import CASES as OVERVIEW_CASES
 from tests.repair_mutants import CASES as REPAIR_CASES
 from tests.replay_mutants import CASES as REPLAY_CASES
 from tests.result_mutants import CASES as RESULT_CASES
+from tests.site_mutants import CASES as SITE_CASES
 
 CASES = [
     *BLOCK_CASES,
@@ -33,6 +34,7 @@ CASES = [
     *COLLECT_CASES,
     *FOLLOW_CASES,
     *OVERVIEW_CASES,
+    *SITE_CASES,
 ]
 
 
