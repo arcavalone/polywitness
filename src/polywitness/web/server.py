@@ -25,6 +25,8 @@ from ..wallet.normalize import INVALID, normalize_address, numeric
 from ..wallet.page import page
 from ..wallet.report import render
 from ..wallet.verify import verified_snapshot
+from .collect import ROUTES as COLLECT_ROUTES
+from .collect import Collections, Refused, loopback, rejection
 
 COMPUTING = {"status": "computing", "message": "Still computing the wallet audit."}
 CHART_BUCKETS = 200
@@ -98,12 +100,17 @@ class WalletAudits:
         self.lock = threading.Lock()
         self.active = set()
         self.ready = OrderedDict()
+        self.collections = None
+
+    def collecting(self, path):
+        """Call with the lock held."""
+        return self.collections is not None and self.collections.holds(path)
 
     def start(self, app, root, address):
         path = directory(root, address)
         with self.lock:
             # Followers poll instead of tying up another request handler.
-            if path in self.active or len(self.active) >= 2:
+            if path in self.active or len(self.active) >= 2 or self.collecting(path):
                 return None
             self.active.add(path)
             cached = self.ready.pop(path, None)
@@ -176,6 +183,12 @@ class Dashboard:
         # A custom transport may still be unwinding
         # after the response deadline. Never start a ninth dispatch thread.
         self.running = threading.BoundedSemaphore(8)
+
+    def allow_collection(self, page_size, max_pages, transport=None):
+        self.audits.collections = Collections(
+            self.root, self.audits, page_size, max_pages, transport
+        )
+        return self.audits.collections
 
     def source(self, address, example):
         if example or self.demo:
@@ -253,8 +266,34 @@ class Page(Handler):
                         return True
             except FileNotFoundError:
                 pass
-        send(self, COMPUTING, 202)
+        with app.audits.lock:
+            collecting = app.audits.collecting(path)
+        send(self, dict(COMPUTING, collecting=True) if collecting else COMPUTING, 202)
         return True
+
+    def collection(self, url, posting):
+        """Answer from memory, so a busy worker pool cannot hold up a stop."""
+        jobs = self.server.api.audits.collections
+        if problem := rejection(self.headers, jobs.key, posting):
+            return send(self, {"error": problem, "reason": "collect_refused"}, 403)
+        address = self.headers.get("X-Wallet")
+        try:
+            if url.path.endswith("/start"):
+                expected = parse_qs(url.query, max_num_fields=16).get("expected", [""])[0]
+                jobs.start(normalize_address(address or ""), expected)
+            elif url.path.endswith("/stop"):
+                jobs.stop()
+            send(self, jobs.status(address))
+        except Refused as exc:
+            send(self, {"error": str(exc), "reason": "collect_conflict"}, 409)
+        except ValueError as exc:
+            send(self, {"error": str(exc)}, 400)
+
+    def do_POST(self):
+        url = urlsplit(self.path)
+        if self.server.api.audits.collections is None or url.path not in COLLECT_ROUTES[1:]:
+            return self.send_error(501, "Unsupported method")
+        self.collection(url, posting=True)
 
     def do_GET(self):
         app = self.server.api
@@ -272,6 +311,8 @@ class Page(Handler):
                 files("polywitness.web").joinpath("static", "icon.png").read_bytes(),
                 mime="image/png",
             )
+        if path == COLLECT_ROUTES[0] and app.audits.collections is not None:
+            return self.collection(url, posting=False)
         self.response_lock = threading.Lock()
         self.responded = False
         self.expires = time.monotonic() + self.server.deadline
@@ -312,7 +353,10 @@ class Page(Handler):
         try:
             try:
                 if url.path == "/api/mode":
-                    return self.answer(200, dict(demo=app.demo, tape=app.tape is not None))
+                    mode = dict(demo=app.demo, tape=app.tape is not None)
+                    if app.audits.collections is not None:
+                        mode["collect"] = True
+                    return self.answer(200, mode)
                 if not app.running.acquire(timeout=min(0.05, self.server.deadline)):
                     return self.answer(503, {"error": "busy"})
                 try:
@@ -407,7 +451,14 @@ class Page(Handler):
         return 404, {}
 
 
-def serve(settings, root, tape=None, demo=False, exit_after_ready=False, fee=None):
+def serve(
+    settings, root, tape=None, demo=False, exit_after_ready=False, fee=None, collect=None
+):
+    if collect is not None:
+        if demo:
+            raise ValueError("--allow-collect does not work with --demo")
+        if not loopback(settings["bind"]):
+            raise ValueError("--allow-collect needs a loopback --bind")
     with tempfile.TemporaryDirectory() as tmp:
         app = Dashboard(root, tmp, tape, demo, fee)
         with Server((settings["bind"], settings["port"]), app, handler=Page) as server:
@@ -425,5 +476,19 @@ def serve(settings, root, tape=None, demo=False, exit_after_ready=False, fee=Non
                 response = Urllib().request("http://127.0.0.1:" + str(server.server_port) + "/")
                 thread.join(3)
                 return int(response.status != 200)
-            server.serve_forever()
+            if collect is None:
+                server.serve_forever()
+                return 0
+            jobs = app.allow_collection(*collect)
+            host = server.server_address[0]
+            host = f"[{host}]" if ":" in host else host
+            print(
+                "Collection is allowed from this private link: http://"
+                + f"{host}:{server.server_port}/#collect={jobs.key}",
+                flush=True,
+            )
+            try:
+                server.serve_forever()
+            finally:
+                jobs.close()
     return 0

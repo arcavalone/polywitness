@@ -99,6 +99,12 @@ def main(argv=None):
     dash = commands.add_parser("dash")
     dash.add_argument("--bind")
     dash.add_argument("--port", type=int)
+    dash.add_argument(
+        "--allow-collect",
+        action="store_true",
+        help="Let the page start and stop wallet collection, through a private link printed at "
+        "startup. Public data is saved on this computer.",
+    )
     dash.add_argument("--exit-after-ready", action="store_true", help=argparse.SUPPRESS)
     options = dash.add_mutually_exclusive_group()
     options.add_argument("--demo", action="store_true")
@@ -185,6 +191,9 @@ def dispatch(args):
         args.demo,
         args.exit_after_ready,
         cfg["wallet"]["default_fee_rate"],
+        (cfg["wallet"]["page_size"], cfg["wallet"]["max_pages"])
+        if args.allow_collect
+        else None,
     )
 
 

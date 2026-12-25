@@ -2,8 +2,10 @@
 
 import ipaddress
 import json
+import os
 import re
 import socket
+import sys
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -130,6 +132,11 @@ class Handler(BaseHTTPRequestHandler):
     def parse_request(self):
         if not super().parse_request():
             return False
+        try:
+            urlsplit(self.path)
+        except ValueError:
+            send(self, {"error": "invalid address"}, 400)
+            return False
         hosts = self.headers.get_all("Host", [])
         if len(hosts) != 1 or not allowed_host(hosts[0]):
             send(self, {"error": "invalid host"}, 400)
@@ -189,6 +196,8 @@ class Handler(BaseHTTPRequestHandler):
 
 class Server(ThreadingHTTPServer):
     request_queue_size = 64
+    # On Windows this option lets another program share the port and take requests.
+    allow_reuse_address = os.name != "nt"
     deadline = 3
 
     def __init__(self, address, api, slots=8, handler=Handler):
@@ -196,6 +205,11 @@ class Server(ThreadingHTTPServer):
         self.api = api
         self.slots = threading.BoundedSemaphore(slots)
         super().__init__(address, handler)
+
+    def handle_error(self, request, address):
+        # A client that goes away is ordinary. Its traceback would bury the private link.
+        if not isinstance(sys.exception(), (ConnectionError, TimeoutError)):
+            super().handle_error(request, address)
 
     def process_request(self, request, address):
         request.settimeout(3)

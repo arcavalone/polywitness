@@ -1,6 +1,6 @@
 # Dashboard design
 
-Polywitness is a quiet, local, read-only tool for inspecting a wallet and the
+By default, Polywitness is a quiet, local, read-only tool for inspecting a wallet and the
 order book behind a market. Energy, rhythm and motion are each 1 of 3. Plain
 surfaces and steady spacing keep attention on the data. Controls change colour
 on hover and press without animation.
@@ -15,6 +15,8 @@ on hover and press without animation.
   amount room on one line. The full selected market name wraps under the picker.
   The lines and markets behind a total are links that narrow the ledger, with a button beside it that clears
   every filter. A claim check states its answer in words and disappears when the claim is edited.
+- **Collection.** The collection block appears only when the dashboard allows it. The header then says so instead of
+  Read only. One button names the next step, and Stop replaces it during a run. Screen readers hear changes of state, not the row count.
 - **Type.** System sans-serif keeps labels legible and loads locally. Tabular
   numerals align amounts in tables and keep changing values steady. The cash-flow
   scale shows two decimal places. Terminal uses monospace for data, including

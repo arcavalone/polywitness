@@ -11,12 +11,6 @@ From 1.0, these stay compatible until the next major version:
 - MCP tool names and arguments
 - the keys in `audit.json`, `validation_report.json` and the ledger CSV
 
-## 0.5: collect without a terminal
-
-- Start, stop and resume a wallet collection from the dashboard. One runs at a time, and only when you ask.
-- The dashboard is read-only today, so this needs its own security review first. It would stay off unless enabled when the server starts.
-- Stopping and resuming must give the same totals as one uninterrupted run.
-
 ## 0.6: longer recordings
 
 - Follow a recording that is still growing without restarting the dashboard.

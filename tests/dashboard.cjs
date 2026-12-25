@@ -30,29 +30,33 @@ function element(tagName) {
         this.value = items[0]?.value || '';
       }
     },
+    focus() { this.focused = true; },
     setAttribute(name, value) { this.attributes[name] = String(value); },
     getAttribute(name) { return this.attributes[name]; }
   };
 }
 
-function boot() {
+function boot(hash = '') {
   const nodes = new Map();
   function el(id) {
     if (!nodes.has(id)) nodes.set(id, element(['assets', 'action'].includes(id) ? 'select' : 'div'));
     return nodes.get(id);
   }
-  for (const id of ['inspector', 'audit']) el(id).hidden = true;
+  for (const id of ['inspector', 'audit', 'collect']) el(id).hidden = true;
   const pending = [];
   const timers = [];
   let refresh;
+  const kept = new Map();
   const page = {
     URLSearchParams, setTimeout(run, delay) { timers.push({run, delay}); },
     setInterval(run) { refresh = run; },
     matchMedia: query => ({matches: query === '(prefers-color-scheme: dark)'}),
     document: {documentElement: el('root'), getElementById: el, createElement: element, hidden: false},
-    fetch(url, {headers}) {
+    location: {hash, pathname: '/'}, history: {replaceState(state, title, url) { page.location.hash = ''; page.address = url; }},
+    sessionStorage: {getItem: k => kept.get(k) ?? null, setItem: (k, v) => kept.set(k, v), removeItem: k => kept.delete(k)},
+    fetch(url, {headers, method = 'GET'}) {
       return new Promise((resolve, reject) => pending.push({
-        url, headers, reject, send(data, status = 200) {
+        url, headers, method, reject, send(data, status = 200) {
           resolve({
             status, ok: status >= 200 && status < 300,
             async json() {
@@ -65,6 +69,7 @@ function boot() {
       }));
     }
   };
+  page.window = page;
   vm.runInNewContext(script, page, {timeout: 1000});
   function take(url) {
     const request = pending.shift();
@@ -115,7 +120,7 @@ function depthCleared(h) {
 function testMarkup() {
   assert.doesNotMatch(html, /<nav\b|role="navigation"/);
   assert.match(html, /<header><div class="masthead">/);
-  assert.match(html, /<small>Local · Read only<\/small>/);
+  assert.match(html, /<small id="access">Local · Read only<\/small>/);
   assert.match(html, /<svg id="mark"[^>]*aria-hidden="true"><rect rx="28" width="200" height="200" fill="#2E5CFF"\/>/);
   assert.match(html, /<output id="position"[^>]*aria-live="off"/);
   assert.match(css, /\.masthead small\s*\{[^}]*font-size:\s*14px/);
@@ -1062,6 +1067,204 @@ async function testWorkspace() {
   assert.equal(recording.el('timeline').hidden, true);
 }
 
+async function testCollection() {
+  const address = '0x' + '0'.repeat(39) + 'a';
+  const job = (state, more = {}) => ({address, state, problem: null, stage: 'trades', requests: 2, rows: 1500, waiting: false, ...more});
+  const settle = async times => { for (let i = 0; i < times; i++) await tick(); };
+  assert.doesNotMatch(html, /innerHTML|outerHTML|insertAdjacentHTML|document\.write|DOMParser|\beval\b/,
+    'Public text must never become markup, because the page holds a key');
+
+  const off = boot('#collect=abc');
+  await off.reply('mode?', {});
+  await settle(2);
+  assert.equal(off.el('collect').hidden, true, 'Collection must stay hidden unless it was allowed');
+  assert.equal(off.pending.length, 0);
+
+  const plain = boot();
+  await plain.reply('mode?', {collect: true});
+  await settle(2);
+  assert.equal(plain.el('collect').hidden, false);
+  assert.equal(plain.pending.length, 0, 'Without a key the page must not ask');
+  assert.match(plain.read('collectHelp'), /private link/);
+
+  const h = boot('#collect=good-key');
+  await h.reply('mode?', {collect: true});
+  assert.equal(h.page.address, '/', 'The key must leave the address bar');
+  assert.equal(h.read('access'), 'Local · Collection on');
+  let sent = h.take('collect?');
+  assert.equal(sent.headers['X-Collect-Key'], 'good-key');
+  sent.send({job: null});
+  await settle(2);
+  await h.reply('collect?', {job: null});
+  assert.equal(h.el('collectStart').hidden, true, 'A wallet must be chosen first');
+
+  h.el('wallet').value = ' ' + address.toUpperCase().replace('X', 'x') + ' ';
+  const inspected = h.submit('search');
+  await h.reply('wallet?', {hint: 'Public'});
+  await h.reply('mode?', {collect: true});
+  await settle(2);
+  sent = h.take('collect?');
+  assert.equal(sent.method, 'GET');
+  assert.equal(sent.headers['X-Wallet'], address);
+  sent.send({job: null, next: 'new'});
+  await inspected;
+  await settle(3);
+  assert.equal(h.el('collectStart').hidden, false);
+  assert.equal(h.read('collectStart'), 'Collect history');
+
+  h.el('collectStart').onclick();
+  assert.equal(h.el('collectStart').disabled, true, 'A second click must wait for the first');
+  sent = h.take('collect/start?expected=new');
+  assert.equal(sent.method, 'POST');
+  assert.equal(sent.headers['X-Collect-Key'], 'good-key');
+  assert.equal(sent.headers['X-Wallet'], address);
+  sent.send({job: job('running'), next: null});
+  await settle(3);
+  assert.equal(h.el('collectStart').hidden, true);
+  assert.equal(h.el('collectStop').hidden, false);
+  assert.equal(h.el('collectStop').focused, true, 'Keyboard focus must move to Stop');
+  await h.reply('collect?', {job: job('running'), next: null});
+  assert.match(h.read('collectCount'), /Trade history\. 1,500 rows in 2 requests/);
+  assert.match(h.read('collectMessage'), /^0x0000…000a: collecting/);
+
+  h.el('collectStop').onclick();
+  sent = h.take('collect/stop?');
+  assert.equal(sent.method, 'POST');
+  sent.send({job: job('stopping'), next: null});
+  await settle(3);
+  assert.equal(h.el('collectStop').disabled, true);
+  h.take('collect?').send({job: job('stopped'), next: 'resume'});
+  await settle(3);
+  assert.equal(h.read('collectStart'), 'Resume');
+  assert.match(h.read('collectMessage'), /Every page read so far is saved/);
+  sent = h.take('wallet?');
+  assert.equal(sent.headers['X-Wallet'], address, 'The ended collection must be shown');
+  h.el('claimed').value = '-1250';
+  h.el('claimTime').value = '2026-01-31 18:05';
+  sent.send({audit: {}, activity: []});
+  await settle(3);
+  assert.equal(h.el('claimed').value + h.el('claimTime').value, '-12502026-01-31 18:05', 'A typed claim must stay');
+  assert.equal(h.pending.length, 0, 'Only the wallet reloads, so the tape keeps its market');
+  h.pending.length = 0;
+
+  for (const [state, problem, expected] of [
+    ['paused', null, /page limit/], ['paused', 'history_shifted', /changed while/],
+    ['incomplete', 'snapshot_shifted', /audit warnings/], ['failed', 'disk', /disk space/],
+    ['failed', 'venue', /venue did not answer/], ['failed', 'files', /could not be read or written/],
+    ['failed', 'busy', /Another collector/], ['failed', 'constructor', /unexpectedly/]
+  ]) {
+    h.page.showCollection({job: job(state, {problem}), next: 'retry'});
+    assert.match(h.read('collectMessage'), expected);
+    assert.equal(h.el('collectStop').hidden, true);
+  }
+  h.page.showCollection({job: job('stopped'), next: 'retry'});
+  assert.equal(h.read('collectStart'), 'Try again');
+  assert.match(h.read('collectHelp'), /did not finish the result/);
+  h.page.showCollection({job: job('complete', {address: '0x' + '1'.repeat(40)}), next: 'new'});
+  assert.equal(h.read('collectMessage'), '', 'Another wallet must not explain this one');
+
+  h.el('collectStart').onclick();
+  h.take('collect/start?expected=new').send({error: 'The saved files changed.', reason: 'collect_conflict'}, 409);
+  await settle(2);
+  h.take('collect?').send({job: null, next: 'refresh'});
+  await settle(3);
+  assert.equal(h.read('collectStart'), 'Collect again');
+  assert.equal(h.read('collectMessage'), 'The saved files changed.', 'The refusal must stay on screen');
+
+  // A made-up link must not replace a key that works.
+  h.page.location.hash = '#collect=junk';
+  h.page.onhashchange();
+  sent = h.take('collect?');
+  assert.equal(sent.headers['X-Collect-Key'], 'junk');
+  sent.send({error: 'no'}, 403);
+  await settle(3);
+  assert.equal(h.take('collect?').headers['X-Collect-Key'], 'good-key');
+
+  // A failed press must leave a button that works.
+  h.el('collectStart').onclick();
+  h.pending.shift().reject(new Error('down'));
+  await settle(2);
+  h.pending.shift().reject(new Error('down'));
+  await settle(3);
+  assert.equal(h.el('collectStart').disabled, false, 'A failed press must not disable the button for good');
+
+  // A refusal is about a run, so it goes when that run ends.
+  h.page.showCollection({job: job('running', {address: '0x' + '1'.repeat(40)}), next: null});
+  h.page.showCollection({job: job('complete', {address: '0x' + '1'.repeat(40)}), next: 'new'});
+  assert.equal(h.read('collectMessage'), '', 'An old refusal must not outlast the run');
+
+  // A run that ends by itself takes Stop away. A late press must not begin a new run.
+  h.el('walletState').textContent = 'Computing';
+  h.page.showCollection({job: job('running'), next: null});
+  h.page.document.activeElement = h.el('collectStop');
+  h.el('collectTitle').focused = h.el('collectStart').focused = false;
+  h.page.showCollection({job: job('complete'), next: 'refresh'});
+  assert.equal(h.el('collectTitle').focused, true, 'Keyboard focus must stay in the block');
+  assert.equal(h.el('collectStart').focused, false);
+  // The same holds when Stop was pressed but the run finished first.
+  h.page.showCollection({job: job('running'), next: null});
+  h.el('collectStop').onclick();
+  h.take('collect/stop?').send({job: job('stopping'), next: null});
+  await settle(3);
+  h.el('collectTitle').focused = h.el('collectStart').focused = false;
+  h.take('collect?').send({job: job('complete'), next: 'refresh'});
+  await settle(3);
+  assert.equal(h.el('collectTitle').focused, true, 'A second press must not begin a new run');
+  assert.equal(h.el('collectStart').focused, false);
+  h.page.document.activeElement = undefined;
+  assert.equal(h.pending.length, 0, 'A page that waits for this wallet must not ask twice');
+
+  h.el('wallet').value = '0x' + '2'.repeat(40);
+  h.submit('search').catch(() => {});
+  assert.equal(h.el('collectStart').hidden, true, 'The button belongs to the previous wallet');
+  assert.equal(h.read('collectHelp'), '', 'The help must not describe a hidden button');
+  h.pending.length = 0;
+
+  // A claim belongs to one wallet, also when the next one has no audit until it is collected.
+  const second = '0x' + 'b'.repeat(40);
+  for (const failed of [false, true]) {
+    const two = boot('#collect=good-key');
+    await two.reply('mode?', {collect: true});
+    await two.reply('collect?', {job: null});
+    await settle(2);
+    await two.reply('collect?', {job: null});
+    two.page.showWallet({audit: {}, activity: []});
+    two.el('claimed').value = '-1250';
+    two.el('claimTime').value = '2026-01-31 18:05';
+    two.el('wallet').value = second;
+    two.submit('search');
+    if (failed) await two.reply('wallet?', {error: 'down'}, 502);
+    else await two.reply('wallet?', {summary: {}});
+    await two.reply('mode?', {collect: true});
+    await settle(2);
+    await two.reply('collect?', {job: null, next: 'new'});
+    await settle(2);
+    two.page.showCollection({job: job('running', {address: second}), next: null});
+    two.page.showCollection({job: job('complete', {address: second}), next: 'refresh'});
+    await two.reply('wallet?', {audit: {}, activity: []});
+    await settle(2);
+    assert.equal(two.el('audit').hidden, false);
+    assert.equal(two.el('claimed').value + two.el('claimTime').value, '', 'A claim must not move to another wallet');
+  }
+
+  const lost = boot('#collect=old-key');
+  await lost.reply('mode?', {collect: true});
+  await lost.reply('collect?', {job: null});
+  await settle(2);
+  await lost.reply('collect?', {error: 'Open the link.', reason: 'collect_refused'}, 403);
+  await settle(2);
+  assert.equal(lost.page.sessionStorage.getItem('collect'), null, 'A refused key must be dropped');
+
+  h.el('collectStart').onclick();
+  const press = h.take('collect/start?expected=refresh');
+  const demo = h.el('demo').onclick();
+  press.send({job: job('running'), next: null});
+  await settle(3);
+  assert.ok(!h.pending.some(request => request.url.startsWith('/api/collect')), 'The demo must not follow a run');
+  assert.equal(h.el('collect').hidden, true, 'The demo wallet cannot be collected');
+  demo.catch(() => {});
+}
+
 async function run() {
   testMarkup();
   testNumberLayout();
@@ -1077,6 +1280,7 @@ async function run() {
   await testLedger();
   await testResult();
   await testDepthAndReplay();
+  await testCollection();
 }
 
 const timer = setTimeout(() => { throw Error('Unanswered synthetic request'); }, 5000);

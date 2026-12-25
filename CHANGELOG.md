@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.5.0
+
+### Collect from the dashboard
+
+- Start, stop and resume a wallet collection from the page. It is off unless you start the dashboard with `polywitness dash --allow-collect`, and it works only through the private link printed in the terminal. One collection runs at a time.
+- A stop takes effect before the next request to the venue. Every page read so far is saved. If the venue's data has not changed, stopping and resuming gives the same files and totals as one uninterrupted run.
+- The page shows the rows and requests of the run, says why a run ended, and offers a resume only when it can continue the history.
+- Collection from the page needs 1 GB of free disk space.
+- While a wallet is being collected from the dashboard, that dashboard does not audit it. On Windows, an open file could otherwise stop the collection.
+
+### Fixed
+
+- On Windows, another program could listen on the port that the dashboard or tape server was using.
+- On Windows, a program reading `collect.lock` as a collection ended could turn a finished collection into an error.
+
 ## 0.4.0
 
 ### Explain a wallet result

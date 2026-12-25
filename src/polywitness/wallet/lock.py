@@ -3,7 +3,7 @@
 import json
 import os
 import time
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 
 
 def alive(pid):
@@ -47,6 +47,29 @@ def reserve(guard):
         fcntl.flock(guard, fcntl.LOCK_EX | fcntl.LOCK_NB)
 
 
+def release(lock):
+    # On Windows a reader blocks removal for a moment. A failure here must not hide
+    # how the collection ended.
+    for _ in range(20):
+        try:
+            return lock.unlink(missing_ok=True)
+        except PermissionError:
+            time.sleep(0.05)
+    # Without an owner, the next collector can replace the file.
+    with suppress(OSError):
+        lock.write_text("{}")
+
+
+def forget(root):
+    """Remove this process's leftover lock. Call only while no collection runs here."""
+    lock = root / "collect.lock"
+    try:
+        if json.loads(lock.read_bytes())["pid"] == os.getpid():
+            release(lock)
+    except OSError, ValueError, TypeError, KeyError:
+        pass
+
+
 @contextmanager
 def exclusive(root):
     root.mkdir(parents=True, exist_ok=True)
@@ -72,4 +95,4 @@ def exclusive(root):
                 json.dump(dict(pid=os.getpid(), started=time.time()), owner)
             yield
         finally:
-            lock.unlink()
+            release(lock)

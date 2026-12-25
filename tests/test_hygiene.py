@@ -87,7 +87,8 @@ def violations(name, raw, extra=()):
             if label == "verb":
                 for line in text.splitlines():
                     if re.search(pattern, line) and not (
-                        re.search(r"""['"]POST['"]""", line) and "/books" in line
+                        re.search(r"""['"]POST['"]""", line)
+                        and ("/books" in line or "startsWith('collect/')" in line)
                     ):
                         yield label
             elif re.search(pattern, text):

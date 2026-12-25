@@ -9,6 +9,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+from tests.collect_mutants import CASES as COLLECT_CASES
 from tests.index_auto_mutants import CASES as AUTO_CASES
 from tests.index_block_mutants import CASES as BLOCK_CASES
 from tests.index_cli_mutants import CASES as CLI_CASES
@@ -27,6 +28,7 @@ CASES = [
     *REPAIR_CASES,
     *REPLAY_CASES,
     *RESULT_CASES,
+    *COLLECT_CASES,
 ]
 
 
@@ -4281,16 +4283,16 @@ CASES.extend(
             "fail to coalesce an active wallet",
             "polywitness.web.server",
             "WalletAudits.start",
-            "if path in self.active or len(self.active) >= 2:",
-            "if len(self.active) >= 2:",
+            "if path in self.active or len(self.active) >= 2",
+            "if len(self.active) >= 2",
             "test_web.LocalPage.test_slow_audit",
         ),
         (
             "send deadline instead of still computing",
             "polywitness.web.server",
             "Page.local_wallet",
-            "send(self, COMPUTING, 202)",
-            "send(self, COMPUTING, 503)",
+            "else COMPUTING, 202)",
+            "else COMPUTING, 503)",
             "test_web.LocalPage.test_slow_audit",
         ),
         (

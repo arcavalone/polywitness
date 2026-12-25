@@ -168,6 +168,9 @@ header { border-bottom: 1px solid var(--line); }
 .switch button { padding: 6px 12px; }
 .switch button[aria-pressed="true"] { color: var(--on-action); background: var(--action); border-color: var(--action); }
 #panels, .dial { display: none; }
+#collect { margin-top: 14px; }
+#collect .line { justify-content: flex-start; margin-top: 10px; }
+#collectCount { font-variant-numeric: tabular-nums; }
 #position { font: 13px ui-monospace, monospace; overflow-wrap: anywhere; }
 #scrub { padding: 0; margin: 0; display: block; cursor: pointer; accent-color: var(--action); }
 #stops button { padding-inline: 5px; }
@@ -262,7 +265,7 @@ header { border-bottom: 1px solid var(--line); }
 <body>
 <header><div class="masthead">
   <svg id="mark" viewBox="0 0 200 200" width="36" height="36" aria-hidden="true"><rect rx="28" width="200" height="200" fill="#2E5CFF"/><g fill="none" stroke="#fff" stroke-linejoin="round"><path stroke-width="11" d="M46 63L154 31V169L46 137ZM46 63L154 100L46 137"/><path fill="#2E5CFF" stroke-width="8" d="M24 100Q100 42 176 100Q100 158 24 100Z"/></g><circle fill="#fff" cx="100" cy="100" r="18"/></svg>
-  <strong>Polywitness</strong><small>Local · Read only</small>
+  <strong>Polywitness</strong><small id="access">Local · Read only</small>
   <div class="switch" role="group" aria-label="Appearance">
     <button id="light" type="button">Light</button><button id="dark" type="button">Dark</button>
   </div>
@@ -281,6 +284,16 @@ header { border-bottom: 1px solid var(--line); }
       <button class="primary" type="submit">Inspect wallet</button>
     </form>
     <p class="notes" id="walletMessage" role="status"></p>
+    <section id="collect" aria-labelledby="collectTitle" hidden>
+      <h2 id="collectTitle" tabindex="-1">Collect wallet history</h2>
+      <p class="notes" id="collectHelp"></p>
+      <div class="line">
+        <button type="button" id="collectStart" aria-describedby="collectHelp" hidden>Collect history</button>
+        <button type="button" id="collectStop" hidden>Stop</button>
+      </div>
+      <p class="notes" id="collectMessage" role="status"></p>
+      <p class="notes" id="collectCount"></p>
+    </section>
   </div>
   <div class="switch" id="panels" role="group" aria-label="Workspace">
     <button id="walletTab" type="button" aria-pressed="true">Wallet</button>
@@ -494,12 +507,15 @@ function utc(ms) {
   return new Date(ms).toISOString().replace('T', ' ').slice(0, -1);
 }
 
+// Collection is the only request that changes anything, and only local files.
+const change = path => path.startsWith('collect/') ? {method: 'POST'} : {};
+
 async function get(path, params = {}, headers = {}, read = response => response.json()) {
   const query = new URLSearchParams(params);
   if (sample && path !== 'mode') query.set('demo', '1');
   let response;
   try {
-    response = await fetch('/api/' + path + '?' + query, {headers, cache: 'no-store'});
+    response = await fetch('/api/' + path + '?' + query, {headers, cache: 'no-store', ...change(path)});
   } catch {
     throw Object.assign(new Error('The dashboard server could not be reached.'), {reason: 'dashboard_unreachable'});
   }
@@ -848,7 +864,7 @@ el('save').onclick = async () => {
   }
 };
 
-function showWallet(data) {
+function showWallet(data, keepClaim) {
   const a = data.audit;
   const stats = data.summary?.stats;
   el('emptyWallet').hidden = true;
@@ -881,8 +897,7 @@ function showWallet(data) {
 
   showLines(a);
   loadMarkets(a.cash_by_market);
-  el('claimed').value = '';
-  el('claimTime').value = '';
+  if (!keepClaim) el('claimed').value = el('claimTime').value = '';
   text('pageNote', a.address ? 'The saved page shows the audited address, ' + a.address + '.' : '');
   const end = utc((a.coverage?.activity?.end ?? NaN) * 1000).slice(0, 19);
   text('claimHelp', 'Compares the marked net with an amount someone reported.' + (end ? ' This snapshot ends at ' + end +
@@ -1362,7 +1377,7 @@ async function tape() {
   }
 }
 
-async function inspect(current, demo, address) {
+async function inspect(current, demo, address, keepClaim) {
   const headers = demo ? {} : {'X-Wallet': address};
   const message = demo ? 'demoMessage' : 'walletMessage';
   auditPanels(false);
@@ -1375,14 +1390,15 @@ async function inspect(current, demo, address) {
       const data = await get('wallet', {}, headers);
       if (current !== inspection) return;
       if (data.status !== 'computing') {
-        showWallet(data);
+        showWallet(data, keepClaim);
         text(message, demo ? 'Synthetic snapshot loaded.' : '');
         return;
       }
       if (el('walletState').textContent !== 'Computing') {
         text('walletState', 'Computing');
-        text(message, 'Still computing the wallet audit. This page will update automatically.');
       }
+      text(message, data.collecting ? 'This wallet is being collected. The result will appear when that ends.' :
+        'Still computing the wallet audit. This page will update automatically.');
       await new Promise(resolve => setTimeout(resolve, 1000));
     }
   } catch (error) {
@@ -1402,6 +1418,10 @@ function beginInspection(demo) {
   ledger = null;
   ++ledgerRequest;
   clearClaim();
+  // Also when the next wallet has no audit yet: a claim belongs to one wallet.
+  el('claimed').value = el('claimTime').value = '';
+  ++collectTurn;
+  if (demo) el('collect').hidden = true;
   el('assets').replaceChildren();
   el('inspector').hidden = true;
   el('emptyTape').hidden = false;
@@ -1414,17 +1434,159 @@ function beginInspection(demo) {
   return ++inspection;
 }
 
+const collectSteps = {
+  new: ['Collect history', 'Reads this wallet\'s public history and saves it on this computer. A busy wallet can take several minutes and more than one run.'],
+  resume: ['Resume', 'The saved history is unfinished. Resume continues from the last saved page.'],
+  retry: ['Try again', 'The last run did not finish the result. Another try keeps the finished histories and reads the rest again. If the audit warnings name a cause, it may not help.'],
+  refresh: ['Collect again', 'Reads the whole history again. The saved result shows as incomplete until that finishes.'],
+  rebuild: ['Rebuild', 'The saved files are damaged or from an older version. This reads a new copy and keeps the old files.']
+};
+const collectEnds = {
+  stopping: 'Stopping after the current request…',
+  stopped: 'Stopped. Every page read so far is saved.',
+  complete: 'Collection finished.',
+  incomplete: 'The history was read, but the result is incomplete. The audit warnings say why.'
+};
+const collectPauses = {
+  history_shifted: 'The history changed while it was being read. Resume reads that part again.',
+  cursor_refused: 'The venue refused to continue from the last page. Resume reads on from the last saved second.'
+};
+const collectProblems = {
+  busy: 'Another collector is using this wallet folder.',
+  disk: 'Less than 1 GB of disk space is free, so collection stopped. Saved pages are kept.',
+  venue: 'The venue did not answer or sent an unusable reply. Saved pages are kept.',
+  files: 'The wallet files could not be read or written. Close other programs that use them and try again.'
+};
+let collectWallet = '';
+let collectNext = '';
+let collectRunning = false;
+let collectTurn = 0;
+let collectNote = '';
+let collectPressed = false;
+
+function showCollection({job, next}) {
+  const wasRunning = collectRunning;
+  const mine = job && (!collectWallet || job.address === collectWallet);
+  collectRunning = Boolean(job && ['running', 'stopping'].includes(job.state));
+  if (wasRunning && !collectRunning) collectNote = '';
+  collectNext = next || '';
+  const start = el('collectStart'), stop = el('collectStop');
+  const [label, help] = lookup(collectSteps, collectNext, ['Collect history',
+    collectRunning ? 'Closing this page does not stop the collection.' : 'Inspect a wallet to collect its history.']);
+  const watching = document.activeElement;
+  text('collectStart', label);
+  text('collectHelp', help);
+  start.hidden = !collectNext || collectRunning;
+  stop.hidden = !collectRunning;
+  start.disabled = false;
+  stop.disabled = job?.state === 'stopping';
+  // A browser drops the focus of a button that is disabled or hidden. Pass it on once.
+  // After a run, only Resume may take it: a second press of Stop must not begin a new run.
+  const following = wasRunning && !collectRunning && collectNext !== 'resume' ? el('collectTitle') :
+    [start, stop].find(button => !button.hidden && !button.disabled);
+  if (collectPressed && following) {
+    collectPressed = false;
+    if ([document.body, start, stop].includes(document.activeElement)) following.focus();
+  } else if (watching === stop && stop.hidden) {
+    el('collectTitle').focus();
+  }
+  const name = job ? job.address.slice(0, 6) + '…' + job.address.slice(-4) + ': ' : '';
+  text('collectMessage', collectNote || (!collectRunning && !mine ? '' : job.state === 'running' ? name + 'collecting.' :
+    name + (job.state === 'paused' ? lookup(collectPauses, job.problem, 'This run reached its page limit. Resume continues from the last saved page.') :
+      job.state === 'failed' ? lookup(collectProblems, job.problem, 'The collection stopped unexpectedly. Saved pages are kept.') :
+        collectEnds[job.state])));
+  text('collectCount', !collectRunning ? '' : job.waiting ? 'Waiting before the next request.' :
+    lookup(walletSources, job.stage, 'Starting') + '. ' + count.format(job.rows) + ' rows in ' +
+    count.format(job.requests) + (job.requests === 1 ? ' request' : ' requests') + ' this run.');
+  // Reload only the wallet, so that a chosen market and time and a typed claim stay. A page that is already
+  // waiting for this wallet shows it by itself.
+  if (wasRunning && !collectRunning && mine && collectWallet &&
+      !['Reading', 'Computing'].includes(el('walletState').textContent)) return inspect(inspection, false, collectWallet, true);
+}
+
+const collectKey = () => sessionStorage.getItem('collect') || '';
+const collectHeaders = key => ({'X-Collect-Key': key, ...(collectWallet ? {'X-Wallet': collectWallet} : {})});
+
+async function followCollection() {
+  const turn = ++collectTurn;
+  while (turn === collectTurn) {
+    let delay = 1000;
+    if (!collectKey()) {
+      el('collectStart').hidden = el('collectStop').hidden = true;
+      text('collectHelp', 'To collect from this page, open the private link that the dashboard printed in the terminal.');
+      return;
+    }
+    try {
+      const data = await get('collect', {}, collectHeaders(collectKey()));
+      if (turn !== collectTurn) return;
+      showCollection(data);
+      if (!collectRunning) return;
+    } catch (error) {
+      if (turn !== collectTurn) return;
+      text('collectMessage', error.message);
+      text('collectCount', '');
+      if (error.status === 403) sessionStorage.removeItem('collect');
+      else if (!collectRunning) {
+        el('collectStart').disabled = false;
+        return;
+      }
+      else delay = 5000;
+    }
+    await new Promise(resolve => setTimeout(resolve, delay));
+  }
+}
+
+// The link's key never reaches a server in an address. Another site can open this page
+// with a made-up key, so keep the old one unless the new one works.
+async function takeCollectKey() {
+  const key = /^#collect=([\w-]+)$/.exec(location.hash)?.[1];
+  if (!key) return;
+  history.replaceState(null, '', location.pathname);
+  try {
+    await get('collect', {}, {'X-Collect-Key': key});
+    sessionStorage.setItem('collect', key);
+  } catch (error) {
+    if (error.status !== 403) sessionStorage.setItem('collect', key);
+  }
+}
+
+async function offerCollection(mode) {
+  el('collect').hidden = sample || !mode.collect;
+  text('access', mode.collect ? 'Local · Collection on' : 'Local · Read only');
+  if (el('collect').hidden) return;
+  await takeCollectKey();
+  return followCollection();
+}
+
+async function changeCollection(action, params) {
+  ++collectTurn;
+  collectNote = '';
+  collectPressed = true;
+  el('collectStart').disabled = el('collectStop').disabled = true;
+  try {
+    showCollection(await get('collect/' + action, params, collectHeaders(collectKey())));
+  } catch (error) {
+    collectNote = error.message;
+  }
+  if (!sample) return followCollection();
+}
+el('collectStart').onclick = () => changeCollection('start', {expected: collectNext});
+el('collectStop').onclick = () => changeCollection('stop', {});
+
 async function connectTape(current) {
   text('health', 'Loading');
   tapePlaceholder('Checking for a tape…', '');
   try {
     const mode = await get('mode');
     if (current !== inspection) return;
+    offerCollection(mode);
     active = mode.tape;
     if (active) await tape();
     else noTape();
   } catch (error) {
-    if (current === inspection) failTape(tapeError(error));
+    if (current !== inspection) return;
+    failTape(tapeError(error));
+    if (!el('collect').hidden) return followCollection();
   }
 }
 
@@ -1432,11 +1594,24 @@ el('demo').onclick = async () => {
   const current = beginInspection(true);
   await Promise.all([inspect(current, true), tape()]);
 };
-el('search').onsubmit = async event => {
-  event.preventDefault();
+async function inspectWallet(address) {
   const current = beginInspection(false);
-  const address = el('wallet').value.trim();
+  collectNote = '';
+  const previous = collectWallet;
+  collectWallet = /^0x[\da-f]{40}$/i.test(address) ? address.toLowerCase() : '';
+  if (collectWallet !== previous) {
+    el('collectStart').hidden = true;
+    text('collectHelp', '');
+  }
   await Promise.all([inspect(current, false, address), connectTape(current)]);
+}
+el('search').onsubmit = event => {
+  event.preventDefault();
+  return inspectWallet(el('wallet').value.trim());
+};
+window.onhashchange = async () => {
+  await takeCollectKey();
+  if (!el('collect').hidden) return followCollection();
 };
 el('lookup').onsubmit = event => {
   event.preventDefault();
@@ -1449,6 +1624,7 @@ el('assets').onchange = () => {
 };
 get('mode').then(mode => {
   if (inspection) return;
+  offerCollection(mode);
   if (mode.demo) {
     el('walletControls').hidden = true;
     el('demo').onclick();

@@ -4,7 +4,7 @@
 
 [![CI](https://github.com/arcavalone/polywitness/actions/workflows/ci.yml/badge.svg)](https://github.com/arcavalone/polywitness/actions/workflows/ci.yml)
 
-Polywitness records a public Polymarket order book and reconciles public wallet activity. Use it to ask what depth was visible at a particular receive time, or how much of a wallet's result depends on open inventory. All services are read-only. No account credentials are needed.
+Polywitness records a public Polymarket order book and reconciles public wallet activity. Use it to ask what depth was visible at a particular receive time, or how much of a wallet's result depends on open inventory. The project never trades or signs anything. No account credentials are needed.
 
 ![Dashboard in dark mode with the order book beside the wallet result, the cash behind it, a claim check, results by market and the activity ledger](https://github.com/arcavalone/polywitness/raw/main/docs/images/dashboard.png)
 
@@ -62,9 +62,22 @@ Gamma discovery ---> WebSocket shards ---> ordered worker ---> memory ring
 Public wallet APIs ---> collector ---> snapshots + audit ---> CLI / MCP / dashboard 8710
 ```
 
-The dashboard polls the tape server from a separate process. Recording playback works without a running feed. The dashboard sends the wallet address in a request header and stores no address in the browser. A result page that you save does contain the address. Looking up an address without a local snapshot requests its public summary. Collection runs only from the CLI.
+The dashboard polls the tape server from a separate process. Recording playback works without a running feed. The dashboard sends the wallet address in a request header and stores no address in the browser. A result page that you save does contain the address. Looking up an address without a local snapshot requests its public summary. Collection runs from the command line, or from the page if you [allow it](#collect-from-the-page).
 
 A large local audit may take longer than a dashboard request. The wallet route replies with HTTP 202 while the audit runs, and the page retries automatically. Marked net leads the local results and carries a notice when the estimate is incomplete. The cash-flow chart uses recorded buys and sells from the full saved activity, including trades older than the ledger rows on screen. The ledger opens on the newest 200 rows with UTC times. Page back to the first saved row, choose an action, or search every row by market, outcome, transaction, condition or token. **Download CSV** saves the rows that match, up to the whole history. If a very large download times out, use `polywitness wallet ledger`. Import the token column as text, because a spreadsheet can round long numbers. The dashboard rechecks the wallet folder and fee setting before reusing a response. Pages and downloads come from the rows read for the audit on screen, so a collection running at the same time cannot mix two histories. If those rows have left memory, the page asks you to inspect the wallet again. The dashboard keeps up to eight recent responses in memory, with at most two local audit workers and one computation per folder.
+
+### Collect from the page
+
+Start the dashboard with `polywitness dash --allow-collect` and open the private link it prints. Inspect a wallet, then choose **Collect history**. The files are the ones `polywitness wallet collect` writes, and either can continue the other's work.
+
+- **Stop** takes effect before the next request to the venue. Every page read so far is saved. **Resume** continues the activity and trade histories from there. Positions, events and market data are read again in every run.
+- Closing the page does not stop a collection. Pressing Ctrl+C in the terminal does, also when the page cannot reach the dashboard.
+- One run reads up to the same number of new pages as the command. A busy wallet can need several runs.
+- **Collect again** reads the whole history again. The saved result shows as incomplete until that finishes.
+- If the venue's data has not changed, stopping and resuming gives the same files and totals as one uninterrupted run. If it has, each history ends at the time its own reading began, while positions and prices are from the last run. Collect again after a long pause.
+- Collection from the page stops when less than 1 GB of disk space is free. On Windows, another program reading the wallet's files can end a run. Close that program, then press the button the page shows.
+
+The link holds a random key that changes each time the dashboard starts. Do not share it. The key stays in that browser tab, and the page removes it from the address bar. Without the key, nobody can start or stop a collection or read its progress. Another program on this computer that already knows the address can tell that it is being collected. The option does not work with `--demo`, in a container or on a non-loopback address.
 
 ### Explain a result
 
@@ -102,7 +115,7 @@ Use `polywitness --config path.toml` before a subcommand to choose settings. See
 | `polywitness wallet report ADDRESS --out FILE [--claimed-pnl USD] [--claim-timestamp SECONDS]` | Save the result as one HTML page, with a claim check if you pass a claim. The page shows the address. |
 | `polywitness wallet ledger ADDRESS --out FILE [--action ACTION] [--search TEXT] [--market CONDITION_ID]` | Write the saved activity to a CSV file, newest first. Every row carries a ledger ID and whether the history is complete. The address is not written as a column. |
 | `polywitness mcp [--tape-url URL \| --recording DIR]` | Start the stdio tool server. |
-| `polywitness dash [--demo \| --tape-url URL \| --recording DIR]` | Serve the local dashboard. Use **Load demo** to explore synthetic data. |
+| `polywitness dash [--demo \| --tape-url URL \| --recording DIR] [--allow-collect]` | Serve the local dashboard. `--allow-collect` lets the page collect wallets. Use **Load demo** to explore synthetic data. |
 
 All wallet commands also accept `--demo` in place of the address. Both HTTP servers accept `--bind` and `--port`. For a live local setup run `polywitness tape run` and `polywitness dash --tape-url http://127.0.0.1:8711` in separate terminals. The optional Compose stack publishes both services on loopback.
 
