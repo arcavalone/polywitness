@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.7.0
+
+### Wallet overview
+
+- A new page at `/overview` shows what Polymarket reports for a wallet: profile, portfolio value, all-time profit or loss with a chart, results for the last day, week and month, ranks, fees, redeems and rewards. Tables list open positions, closed positions, activity and trades, 50 rows at a time. Links at the top of both pages switch between the overview and the audit.
+- Profit counts realized results and open positions together, after fees and before rebates and rewards, and lists both parts. The day, week and month results come from the profit history, because the leaderboard's own figures can be far off for a wallet that splits shares. A value that Polymarket does not report shows as "Not available", and a part that did not load says so in its own card.
+- **Audit this wallet** opens the audit page with the same address.
+- The page loads nothing from other websites. The dashboard fetches a profile picture itself, from one listed picture host, up to 2 MiB, and only if the file is a PNG, JPEG, WebP or GIF.
+- `polywitness dash --demo` fills the page with synthetic figures and makes no requests.
+
 ## 0.6.0
 
 ### Longer recordings

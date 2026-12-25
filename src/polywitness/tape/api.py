@@ -142,10 +142,11 @@ class Handler(BaseHTTPRequestHandler):
             send(self, {"error": "invalid host"}, 400)
             return False
         # Another website or local port cannot read a reply, but could keep the server
-        # busy. Following a link to the page itself still works.
+        # busy. Following a link to either page still works.
         if (
             self.headers.get("Sec-Fetch-Site") in ("cross-site", "same-site")
-            and self.path.partition("?")[0] != "/"
+            and (page := self.path.partition("?")[0]) != "/"
+            and page != "/overview"
         ):
             send(self, {"error": "cross-site request"}, 403)
             return False

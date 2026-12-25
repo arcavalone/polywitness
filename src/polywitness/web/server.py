@@ -11,17 +11,19 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 from ..demo.generate import recording, wallet
+from ..demo.overview import DemoVenue
 from ..http import RemoteError, request_deadline, time_left
 from ..tape.api import ROUTES, Handler, Server, send
 from ..tape.client import Client, Recording
 from ..tape.recorder import InvalidRecording
 from ..wallet.breakdown import Trace
 from ..wallet.claim import check
-from ..wallet.client import PolymarketClient
+from ..wallet.client import CursorRefused, PaginationError, PolymarketClient
 from ..wallet.collector import directory, local_files
 from ..wallet.files import fingerprint_folder, manifest
 from ..wallet.ledger import audited
 from ..wallet.normalize import INVALID, normalize_address, numeric
+from ..wallet.overview import Pictures, overview, picture, picture_type, redeems, rows
 from ..wallet.page import page
 from ..wallet.report import render
 from ..wallet.verify import verified_snapshot
@@ -31,6 +33,8 @@ from .collect import Collections, Refused, loopback, rejection
 COMPUTING = {"status": "computing", "message": "Still computing the wallet audit."}
 CHART_BUCKETS = 200
 LEDGER_ROWS = 500_000
+PAGES = {"/": "index.html", "/overview": "overview.html"}
+PICTURE = "/api/overview/picture"
 
 
 def cash_flow(newest):
@@ -176,6 +180,8 @@ class Dashboard:
         self.sample = Recording(recording(self.demo_dir))
         self.example = wallet(self.demo_dir)
         self.client = PolymarketClient()
+        self.venue = DemoVenue()
+        self.pictures = Pictures()
         self.audits = WalletAudits()
         self.ledgers = Ledgers()
         # Each admitted request owns its permit through completion or expiry.
@@ -299,10 +305,10 @@ class Page(Handler):
         app = self.server.api
         url = urlsplit(self.path)
         path = url.path
-        if path == "/":
+        if path in PAGES:
             return send(
                 self,
-                files("polywitness.web").joinpath("static", "index.html").read_bytes(),
+                files("polywitness.web").joinpath("static", PAGES[path]).read_bytes(),
                 mime="text/html",
             )
         if path == "/icon.png":
@@ -337,6 +343,8 @@ class Page(Handler):
                 if isinstance(data, bytes):
                     # The saved page is a download. Never render it on this origin.
                     kind = "text/csv" if path.endswith(".csv") else "text/plain"
+                    if path == PICTURE:
+                        kind = picture_type(data)
                     result.set_result((status, data, kind))
                     return
                 text = (
@@ -416,6 +424,8 @@ class Page(Handler):
             if url.path.endswith(".csv"):
                 return 200, ledger.csv(*chosen)[1]
             return 200, ledger.page(int(params.get("offset", 0)), *chosen)
+        if url.path == "/api/overview" or url.path.startswith("/api/overview/"):
+            return self.overview(app, url.path, params, example or app.demo)
         route = url.path.removeprefix("/api/tape/")
         if url.path.startswith("/api/tape/") and route in ROUTES:
             source = app.sample if example or app.demo else app.tape
@@ -449,6 +459,31 @@ class Page(Handler):
                 return 502, {**result, "error": result["message"]}
             return 200, result
         return 404, {}
+
+    def overview(self, app, path, params, demo):
+        if path == PICTURE:
+            data = picture(app.client.transport, app.pictures.find(params.get("t")))
+            return (404, {}) if data is None else (200, data)
+        self.deadline_error = "Polymarket took too long to answer. Try again."
+        client = app.venue if demo else app.client
+        address = app.example if demo else self.headers.get("X-Wallet", "")
+        try:
+            if path == "/api/overview":
+                clock = app.venue.now if demo else time.time
+                view = overview(client, address, app.pictures, clock)
+                return 200, dict(view, demo=demo)
+            if path == "/api/overview/redeems":
+                return 200, redeems(client, address)
+            if path == "/api/overview/rows":
+                return 200, rows(client, address, params.get("kind"), params.get("cursor"))
+            return 404, {}
+        except CursorRefused:
+            return 409, {
+                "error": "Polymarket can no longer continue this list. Load the wallet again.",
+                "reason": "cursor_refused",
+            }
+        except json.JSONDecodeError, UnicodeDecodeError, PaginationError, RemoteError:
+            return 502, {"error": "Polymarket did not send usable data. Try again."}
 
 
 def serve(

@@ -20,6 +20,8 @@ EVENTS = "https://gamma-api.polymarket.com/events"
 COMBO_ENDPOINTS = ("combo_activity", "combo_positions")
 COMBO_PAGE = dict(combo_activity=500, combo_positions=100)
 ENDPOINTS = ("activity", "trades", "positions", "closed_positions")
+# Descending sorts for showing one page at a time. A collection never asks for one.
+SORTS = dict(positions="CURRENT_VALUE", closed_positions="TIMESTAMP")
 
 
 PAGE_MAX = 1000
@@ -37,11 +39,12 @@ class CursorRepeated(PaginationError):
     pass
 
 
-def query(endpoint, address, limit, cursor, end, activity_type):
+def query(endpoint, address, limit, cursor, end, activity_type, sort=None):
     if (
         endpoint not in ENDPOINTS + COMBO_ENDPOINTS
         or type(limit) is not int
         or not 1 <= limit <= PAGE_MAX
+        or (sort is not None and sort != SORTS.get(endpoint))
     ):
         raise ValueError("invalid page")
     params = dict(user=normalize_address(address), limit=limit)
@@ -70,6 +73,8 @@ def query(endpoint, address, limit, cursor, end, activity_type):
         params.update(sort_by="TIMESTAMP", sort_direction="ASC", status="CLOSED")
         if endpoint == "positions":
             params.update(status="OPEN", include_archived="true")
+        if sort is not None:
+            params.update(sort_by=sort, sort_direction="DESC")
         endpoint = "positions"
     return DATA + "/" + endpoint, params
 
@@ -126,8 +131,18 @@ class PolymarketClient:
                 return response.json()
             self.sleep(parse_retry_after(response.headers, response.body) or 2**attempt)
 
-    def page(self, endpoint, address, limit=50, cursor=None, *, end=None, activity_type=None):
-        url, params = query(endpoint, address, limit, cursor, end, activity_type)
+    def page(
+        self,
+        endpoint,
+        address,
+        limit=50,
+        cursor=None,
+        *,
+        end=None,
+        activity_type=None,
+        sort=None,
+    ):
+        url, params = query(endpoint, address, limit, cursor, end, activity_type, sort)
         try:
             result = self.get(url, **params)
         except RemoteError as exc:

@@ -20,6 +20,8 @@ From 1.0, these stay compatible until the next major version:
 - Publish on PyPI, then list the MCP server in the public registry.
 - Freeze the formats above and test that files from earlier releases still open.
 
+The dashboard's own `/api` routes serve its pages and can change in any version.
+
 ## Not planned
 
-Trading, order placement, account keys, hosted accounts, wallet rankings and copy trading.
+Trading, order placement, account keys, hosted accounts, wallet rankings of our own and copy trading. The overview shows the rank Polymarket gives a wallet.

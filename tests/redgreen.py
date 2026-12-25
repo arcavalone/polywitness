@@ -16,6 +16,7 @@ from tests.index_block_mutants import CASES as BLOCK_CASES
 from tests.index_cli_mutants import CASES as CLI_CASES
 from tests.index_live_mutants import CASES as LIVE_CASES
 from tests.index_mutants import CASES as INDEX_CASES
+from tests.overview_mutants import CASES as OVERVIEW_CASES
 from tests.repair_mutants import CASES as REPAIR_CASES
 from tests.replay_mutants import CASES as REPLAY_CASES
 from tests.result_mutants import CASES as RESULT_CASES
@@ -31,6 +32,7 @@ CASES = [
     *RESULT_CASES,
     *COLLECT_CASES,
     *FOLLOW_CASES,
+    *OVERVIEW_CASES,
 ]
 
 

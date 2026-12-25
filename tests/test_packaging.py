@@ -59,11 +59,10 @@ class Package(unittest.TestCase):
         self.assertIn("conversion releases", doc)
         self.assertNotIn("Measurement placeholder", content("README.md"))
 
-    @unittest.skipUnless(shutil.which("node"), "Dashboard behavior checks use Node.js")
-    def test_dashboard_order(self):
+    def check_page(self, name, script, passed):
         result = subprocess.run(
-            ["node", str(ROOT / "tests/dashboard.cjs")],
-            input=content("src/polywitness/web/static/index.html").encode("utf8"),
+            ["node", str(ROOT / "tests" / script)],
+            input=content("src/polywitness/web/static/" + name).encode("utf8"),
             capture_output=True,
             timeout=60,
             creationflags=FLAGS,
@@ -71,7 +70,15 @@ class Package(unittest.TestCase):
         if result.returncode and b"AssertionError [ERR_ASSERTION]" not in result.stderr:
             raise RuntimeError(result.stderr.decode("utf8", "replace"))
         self.assertEqual(result.returncode, 0, result.stderr.decode("utf8", "replace"))
-        self.assertIn(b"Dashboard behavior passed", result.stdout)
+        self.assertIn(passed, result.stdout)
+
+    @unittest.skipUnless(shutil.which("node"), "Dashboard behavior checks use Node.js")
+    def test_dashboard_order(self):
+        self.check_page("index.html", "dashboard.cjs", b"Dashboard behavior passed")
+
+    @unittest.skipUnless(shutil.which("node"), "Overview behavior checks use Node.js")
+    def test_overview_order(self):
+        self.check_page("overview.html", "overview.cjs", b"Overview behavior passed")
 
     def test_dashboard_design(self):
         design = content("docs/DESIGN.md")
@@ -255,11 +262,12 @@ class Package(unittest.TestCase):
         self.assertEqual(spec["build-system"]["build-backend"], "setuptools.build_meta")
         self.assertEqual(spec["tool"]["ruff"]["target-version"], "py314")
         self.assertIn("web/static/*", spec["tool"]["setuptools"]["package-data"]["polywitness"])
-        for name in ("index.html", "icon.png"):
+        for name in ("index.html", "overview.html", "icon.png"):
             self.assertTrue(files("polywitness.web").joinpath("static", name).is_file())
         for path in (ROOT / "dist").glob("*.whl"):
             with zipfile.ZipFile(path) as wheel:
                 self.assertIn("polywitness/web/static/index.html", wheel.namelist())
+                self.assertIn("polywitness/web/static/overview.html", wheel.namelist())
                 self.assertIn("polywitness/web/static/icon.png", wheel.namelist())
                 for name in wheel.namelist():
                     self.assertNotIn(LOCAL, name)

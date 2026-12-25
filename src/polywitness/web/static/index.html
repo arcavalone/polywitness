@@ -164,6 +164,10 @@ footer { margin: 24px auto; font-size: 13px; color: var(--muted); }
   .data-table td { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 12px; }
 }
 header { border-bottom: 1px solid var(--line); }
+.pages { display: flex; flex-wrap: wrap; gap: 4px 16px; }
+.pages a { display: flex; align-items: center; min-height: 44px; font-size: 14px; font-weight: 600; color: var(--masthead-muted); text-decoration: none; }
+.pages a:hover { text-decoration: underline; }
+.pages [aria-current] { color: var(--masthead-ink); box-shadow: inset 0 -2px var(--action); }
 .switch { display: flex; gap: 3px; }
 .switch button { padding: 6px 12px; }
 .switch button[aria-pressed="true"] { color: var(--on-action); background: var(--action); border-color: var(--action); }
@@ -230,6 +234,7 @@ header { border-bottom: 1px solid var(--line); }
   section { border-radius: 22px; }
   .masthead { flex-wrap: wrap; gap: 8px; }
   .masthead small { order: 1; width: 100%; }
+  .pages { order: 2; width: 100%; }
   .masthead strong { font-size: 18px; }
   .masthead svg { width: 24px; }
   .masthead .switch { margin-left: auto; }
@@ -266,6 +271,9 @@ header { border-bottom: 1px solid var(--line); }
 <header><div class="masthead">
   <svg id="mark" viewBox="0 0 200 200" width="36" height="36" aria-hidden="true"><rect rx="28" width="200" height="200" fill="#2E5CFF"/><g fill="none" stroke="#fff" stroke-linejoin="round"><path stroke-width="11" d="M46 63L154 31V169L46 137ZM46 63L154 100L46 137"/><path fill="#2E5CFF" stroke-width="8" d="M24 100Q100 42 176 100Q100 158 24 100Z"/></g><circle fill="#fff" cx="100" cy="100" r="18"/></svg>
   <strong>Polywitness</strong><small id="access">Local · Read only</small>
+  <div class="pages" role="group" aria-label="Pages">
+    <a href="/overview">Wallet overview</a><a href="/" aria-current="page">Audit and replay</a>
+  </div>
   <div class="switch" role="group" aria-label="Appearance">
     <button id="light" type="button">Light</button><button id="dark" type="button">Dark</button>
   </div>
@@ -1622,8 +1630,21 @@ el('assets').onchange = () => {
   showSelection();
   return book(true);
 };
+// The overview page leaves an address here for one inspection.
+function handedWallet() {
+  try {
+    const address = sessionStorage.getItem('inspect') || '';
+    sessionStorage.removeItem('inspect');
+    return /^0x[\da-f]{40}$/i.test(address) ? address : '';
+  } catch {
+    return '';
+  }
+}
+const handed = handedWallet();
+if (handed) el('wallet').value = handed;
 get('mode').then(mode => {
   if (inspection) return;
+  if (handed && !mode.demo) return inspectWallet(handed);
   offerCollection(mode);
   if (mode.demo) {
     el('walletControls').hidden = true;

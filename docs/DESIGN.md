@@ -29,6 +29,17 @@ on hover and press without animation.
   browser tab icon. The footer states that the project is independent of Polymarket. The stepped bid and ask
   silhouette introduces the market tape with a shape specific to its data.
 
+## Wallet overview
+
+The overview is a separate page with its own look: a dark, compact profile with cards, a chart and one table. It
+starts dark and has a Light switch. The bar stays in view on a wide screen and scrolls away with the page at 980 CSS
+pixels or less, where every group becomes one column. Tables scroll inside their card, so the page never scrolls
+sideways.
+
+The page shows Polymarket's figures and says so. The label beside the all-time result names what it includes. Green
+and red only repeat the sign of a figure, and an amount that rounds to zero has neither. Loading a wallet clears the
+one before it. Rows come before redeems, because redeems need the largest request.
+
 ## Replay
 
 A recording reports its earliest and latest receive times. The slider

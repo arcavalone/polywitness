@@ -1,0 +1,505 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Polywitness · Wallet overview</title>
+<link rel="icon" type="image/png" href="/icon.png">
+<style>
+:root {
+  color-scheme: dark;
+  --bg: #07080b; --bar: #07080bed; --panel: #10131a; --raised: #161b24; --line: #242b38; --row: #1b2130;
+  --text: #e8edf5; --muted: #8b97ab; --blue: #4c8dff; --green: #3dd68c; --red: #ff6b7a; --gold: #e7c36a;
+  --button: #2b66d9; --on-button: #ffffff; --chosen: #16315d; --on-chosen: #ffffff; --focus: #9cc0ff;
+}
+:root[data-theme="light"] {
+  color-scheme: light;
+  --bg: #f1f4f9; --bar: #f1f4f9ed; --panel: #ffffff; --raised: #f5f7fb; --line: #ccd4e0; --row: #dfe4ec;
+  --text: #141a24; --muted: #536079; --blue: #1d56c4; --green: #0b6b41; --red: #b3243a; --gold: #7a5200;
+  --button: #1d56c4; --on-button: #ffffff; --chosen: #1d56c4; --on-chosen: #ffffff; --focus: #0b3f9e;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; min-height: 100vh; background: var(--bg); color: var(--text); font: 15px/1.5 system-ui, sans-serif; }
+a { color: var(--blue); text-decoration: none; }
+a:hover { text-decoration: underline; }
+header {
+  display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; justify-content: space-between;
+  padding: 14px 24px; border-bottom: 1px solid var(--line); position: sticky; top: 0; z-index: 5;
+  background: var(--bar); backdrop-filter: blur(12px);
+}
+.brand { display: flex; align-items: center; gap: 10px; font-weight: 700; letter-spacing: .04em; }
+.mark { width: 28px; height: 28px; border-radius: 8px; background: linear-gradient(135deg, #4c8dff, #7c5cff); }
+.pages, .switch, .tabs { display: flex; flex-wrap: wrap; gap: 8px; }
+.pages a { display: flex; align-items: center; min-height: 44px; padding: 0 6px; color: var(--muted); font-size: 13px; font-weight: 600; }
+.pages [aria-current] { color: var(--text); box-shadow: inset 0 -2px var(--blue); }
+.search { display: flex; gap: 8px; flex: 1 1 320px; max-width: 720px; min-width: 0; }
+.search label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+input {
+  flex: 1; min-width: 0; min-height: 44px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px;
+  background: var(--panel); color: var(--text); font: 13px ui-monospace, Consolas, monospace;
+}
+input::placeholder { color: var(--muted); opacity: 1; }
+button {
+  min-height: 44px; padding: 10px 14px; border: 1px solid var(--line); border-radius: 10px;
+  background: var(--raised); color: var(--text); font: 600 14px system-ui, sans-serif; cursor: pointer;
+}
+button.main { background: var(--button); border-color: var(--button); color: var(--on-button); }
+:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+#status { font-size: 13px; color: var(--muted); }
+.switch button, .tabs button { border-radius: 999px; font-size: 13px; color: var(--muted); background: var(--panel); }
+.switch [aria-pressed="true"], .tabs [aria-pressed="true"] { background: var(--chosen); border-color: var(--blue); color: var(--on-chosen); }
+#sample { margin: 0; padding: 8px 24px; background: var(--raised); color: var(--gold); font-weight: 600; }
+main { max-width: 1400px; margin: 0 auto; padding: 22px 24px 64px; }
+.hero { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, .9fr); gap: 16px; }
+.card { min-width: 0; padding: 18px; background: var(--panel); border: 1px solid var(--line); border-radius: 16px; overflow-wrap: anywhere; }
+.profile { display: flex; gap: 14px; align-items: flex-start; }
+.profile > div:last-child { min-width: 0; }
+#avatar { flex: none; width: 56px; height: 56px; border-radius: 50%; overflow: hidden; display: grid; place-items: center; background: var(--raised); font-size: 22px; font-weight: 700; }
+#avatar img { width: 56px; height: 56px; object-fit: cover; }
+.muted { color: var(--muted); }
+.mono { font-family: ui-monospace, Consolas, monospace; font-variant-numeric: tabular-nums; }
+h1, h2, p { margin: 0 0 8px; }
+h1 { font-size: 26px; line-height: 1.25; }
+h2 { font-size: 14px; color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: .08em; }
+small { display: block; font-size: 12px; color: var(--muted); }
+.kpis, .periods { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-top: 16px; }
+.kpi { min-width: 0; padding: 12px; background: var(--raised); border: 1px solid var(--line); border-radius: 12px; }
+.value { display: block; margin-top: 4px; font-size: 22px; line-height: 1.3; font-weight: 700; font-variant-numeric: tabular-nums; }
+.big { font-size: 28px; }
+.pos { color: var(--green); }
+.neg { color: var(--red); }
+.totals { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-top: 16px; }
+.totals p { margin: 2px 0 0; font-size: 13px; }
+.plot { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px; }
+.axis { display: flex; flex-direction: column; justify-content: space-between; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+#chart { display: block; width: 100%; height: 220px; }
+#area { fill: var(--blue); opacity: .15; }
+.tabs { margin: 22px 0 12px; }
+.scroll { max-height: 460px; overflow: auto; }
+table { width: 100%; border-collapse: collapse; font-size: 13px; }
+th { text-align: left; color: var(--muted); font-weight: 500; padding: 8px 6px; border-bottom: 1px solid var(--line); }
+td { padding: 8px 6px; border-bottom: 1px solid var(--row); }
+th, td.mono { white-space: nowrap; }
+.market { min-width: 11rem; }
+td a { display: inline-flex; align-items: center; min-height: 44px; min-width: 44px; }
+th:first-child, td:first-child { min-width: 9rem; }
+.after { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; margin-top: 12px; font-size: 13px; }
+.after p { margin: 0; }
+footer { margin-top: 24px; font-size: 13px; color: var(--muted); }
+@media (max-width: 980px) {
+  .hero, .kpis, .periods, .totals { grid-template-columns: minmax(0, 1fr); }
+  header { position: static; flex-direction: column; align-items: stretch; padding-inline: 16px; }
+  .search { flex-basis: auto; max-width: none; }
+  main { padding-inline: 16px; }
+}
+</style>
+</head>
+<body>
+<header>
+  <div class="brand"><div class="mark"></div>POLYWITNESS</div>
+  <div class="pages" role="group" aria-label="Pages">
+    <a href="/overview" aria-current="page">Wallet overview</a><a href="/">Audit and replay</a>
+  </div>
+  <form class="search" id="search">
+    <label for="address">Public wallet address</label>
+    <input id="address" type="text" autocomplete="off" spellcheck="false" placeholder="0x wallet / Polymarket proxy" required>
+    <button class="main" type="submit">Load</button>
+  </form>
+  <div id="status" role="status"></div>
+  <div class="switch" role="group" aria-label="Appearance">
+    <button id="light" type="button" aria-pressed="false">Light</button><button id="dark" type="button" aria-pressed="true">Dark</button>
+  </div>
+</header>
+<p id="sample" hidden>Synthetic demo. Every name and figure on this page is made up.</p>
+<main>
+  <section class="card" id="empty">
+    <h1>Wallet overview</h1>
+    <p class="muted">Enter a public wallet address to see the figures Polymarket reports for it.</p>
+  </section>
+  <div id="board" hidden>
+    <section class="hero">
+      <div class="card">
+        <div class="profile">
+          <div id="avatar" aria-hidden="true"></div>
+          <div>
+            <h1 id="name"></h1>
+            <p class="mono muted" id="shown"></p>
+            <p class="muted" id="bio"></p>
+            <p class="muted" id="meta"></p>
+            <button id="audit" type="button">Audit this wallet</button>
+          </div>
+        </div>
+        <div class="kpis">
+          <div class="kpi"><small>Portfolio value</small><strong class="value" id="portfolio"></strong><small id="portfolioNote"></small></div>
+          <div class="kpi"><small>All-time PnL</small><strong class="value" id="pnl"></strong><small id="pnlNote"></small></div>
+          <div class="kpi"><small>PnL rank</small><strong class="value" id="pnlRank"></strong><small id="pnlRankNote"></small></div>
+          <div class="kpi"><small>Volume rank</small><strong class="value" id="volumeRank"></strong><small id="volumeRankNote"></small></div>
+        </div>
+      </div>
+      <div class="card">
+        <h2>Profit / loss</h2>
+        <p class="muted" id="chartNote"></p>
+        <div class="plot" id="plot" hidden>
+          <div class="axis" aria-hidden="true"><span id="high"></span><span id="middle"></span><span id="low"></span></div>
+          <svg id="chart" viewBox="0 0 480 220" preserveAspectRatio="none" role="img" aria-labelledby="chartNote">
+            <path d="M0 6H480M0 110H480M0 214H480" stroke="var(--line)"/>
+            <polygon id="area" points=""/>
+            <polyline id="line" fill="none" stroke="var(--blue)" stroke-width="2.5" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>
+          </svg>
+        </div>
+      </div>
+    </section>
+    <section class="periods" id="periods" aria-label="Results by period"></section>
+    <section class="totals">
+      <div class="card"><h2>Fees</h2><strong class="value big" id="fees"></strong><div class="muted" id="feesNote"></div></div>
+      <div class="card"><h2>Redeems</h2><strong class="value big" id="redeems"></strong><div class="muted" id="redeemsNote" role="status"></div></div>
+      <div class="card"><h2>Rewards</h2><strong class="value big" id="rewards"></strong><div class="muted" id="rewardsNote"></div></div>
+    </section>
+    <div class="tabs" role="group" aria-label="Rows to show">
+      <button id="open" type="button" aria-pressed="true">Open positions</button>
+      <button id="closed" type="button" aria-pressed="false">Closed</button>
+      <button id="activity" type="button" aria-pressed="false">Activity</button>
+      <button id="trades" type="button" aria-pressed="false">Trades</button>
+    </div>
+    <div class="card scroll" id="rows" role="region" aria-label="Open positions" tabindex="0"></div>
+    <div class="after"><p class="muted" id="rowsNote" role="status"></p><button id="more" type="button" hidden>Load more</button></div>
+  </div>
+  <footer>Figures are reported by Polymarket and are not audited here. Day, week and month are worked out from its profit history. Results that Polymarket lists only as combos are not in the tables or redeems. Times are in UTC.<br>Independent open-source project. Not affiliated with or endorsed by Polymarket.</footer>
+</main>
+<script>
+'use strict';
+const el = id => document.getElementById(id);
+const text = (id, value) => { if (el(id).textContent !== String(value)) el(id).textContent = value; };
+const node = (tag, value, className = '') => {
+  const n = document.createElement(tag);
+  n.textContent = value;
+  n.className = className;
+  return n;
+};
+for (const mode of ['light', 'dark']) {
+  el(mode).onclick = () => {
+    document.documentElement.setAttribute('data-theme', mode);
+    for (const other of ['light', 'dark']) el(other).setAttribute('aria-pressed', String(other === mode));
+  };
+}
+
+const unavailable = 'Not available';
+const cents = {minimumFractionDigits: 2, maximumFractionDigits: 2};
+const dollars = new Intl.NumberFormat('en-US', {style: 'currency', currency: 'USD', ...cents});
+const wholeDollars = new Intl.NumberFormat('en-US', {style: 'currency', currency: 'USD', maximumFractionDigits: 0});
+const shares = new Intl.NumberFormat('en-US', cents);
+const priced = new Intl.NumberFormat('en-US', {minimumFractionDigits: 3, maximumFractionDigits: 3});
+const count = new Intl.NumberFormat('en-US');
+
+function show(value, formatter) {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return unavailable;
+  const written = formatter.format(value);
+  // A tiny loss rounds to zero, which has no sign.
+  return /[1-9]/.test(written) ? written : written.replace('-', '');
+}
+const usd = value => show(value, Math.abs(value) >= 1000 ? wholeDollars : dollars);
+const rank = value => show(value, count).replace(/^(?=\d)/, '#');
+function tone(written) {
+  if (!/[1-9]/.test(written)) return '';
+  return written.startsWith('-') ? 'neg' : 'pos';
+}
+const gain = value => node('span', usd(value), tone(usd(value)));
+
+function when(seconds, length = 19) {
+  if (!Number.isSafeInteger(seconds) || seconds <= 0 || seconds > 32503680000) return unavailable;
+  return new Date(seconds * 1000).toISOString().replace('T', ' ').slice(0, length);
+}
+
+function market(row) {
+  const title = row.title || 'Unnamed market';
+  if (typeof row.event_slug !== 'string' || !/^[a-z0-9-]+$/.test(row.event_slug)) return node('span', title, 'market');
+  const link = node('a', title, 'market');
+  link.href = 'https://polymarket.com/event/' + row.event_slug;
+  link.target = '_blank';
+  link.rel = 'noopener noreferrer';
+  return link;
+}
+
+let wallet = '';
+async function get(path, params = {}) {
+  const query = new URLSearchParams(params);
+  const headers = wallet ? {'X-Wallet': wallet} : {};
+  let response, data;
+  try {
+    response = await fetch('/api/' + path + '?' + query, {headers, cache: 'no-store'});
+  } catch {
+    throw new Error('The dashboard server could not be reached.');
+  }
+  try {
+    data = await response.json();
+  } catch {
+    if (response.ok) throw new Error('The dashboard returned an unreadable reply.');
+  }
+  if (!response.ok) {
+    const message = data?.error === 'busy' ? 'The dashboard is busy. Try again in a moment.' :
+      typeof data?.error === 'string' ? data.error : 'The dashboard could not complete the request.';
+    throw Object.assign(new Error(message), {reason: data?.reason});
+  }
+  return data;
+}
+
+const meaning = 'After fees, before rebates and rewards.';
+const reported = 'All time, reported by Polymarket.';
+
+function showProfile(data, current) {
+  const {profile, stats, errors, address} = data;
+  // Polymarket names a wallet after its own address until the owner picks a name.
+  const named = profile?.name && !/^0x[\da-f]{40}/i.test(profile.name);
+  const name = named ? profile.name : address.slice(0, 6) + '…' + address.slice(-4);
+  text('name', name);
+  text('shown', address);
+  text('bio', errors.profile ? 'Profile: ' + errors.profile : profile.bio || '');
+  text('meta', ['Joined ' + (profile?.joined || stats?.joined || unavailable), 'Views ' + show(stats?.views, count),
+    'Markets traded ' + show(stats?.markets, count), 'Trades ' + show(stats?.trades, count),
+    'Tier ' + (profile?.tier?.replace(/^tier /i, '') || unavailable)].join(' · '));
+  const initial = node('span', [...name][0].toUpperCase());
+  el('avatar').replaceChildren(initial);
+  if (!profile?.picture) return;
+  const image = document.createElement('img');
+  image.alt = '';
+  image.onload = () => { if (current === turn) el('avatar').replaceChildren(image); };
+  image.src = '/api/overview/picture?t=' + encodeURIComponent(profile.picture);
+}
+
+function showNumbers({stats, value, periods, series, errors}) {
+  text('portfolio', usd(value));
+  text('portfolioNote', errors.value || '');
+  text('pnl', usd(stats?.pnl));
+  el('pnl').className = 'value ' + tone(usd(stats?.pnl));
+  text('pnlNote', errors.stats || 'Realized ' + usd(stats?.realized) + ' · Open ' + usd(stats?.unrealized) + '. ' + meaning);
+  text('pnlRank', rank(periods.all?.pnl_rank));
+  text('volumeRank', rank(periods.all?.volume_rank));
+  text('pnlRankNote', errors.all || '');
+  text('volumeRankNote', errors.all || '');
+  el('periods').replaceChildren(...['day', 'week', 'month', 'all'].map(period => {
+    const found = periods[period];
+    const card = node('div', '', 'card');
+    const change = series?.changes?.[period];
+    const pnl = usd(period === 'all' ? stats?.pnl : change?.pnl);
+    const note = period === 'all' ? errors.stats || 'Realized and open' : errors.series || (change ? 'Since ' + when(change.since, 10) : '');
+    card.append(node('h2', period === 'all' ? 'All time' : period + ' window'), node('strong', pnl, 'value ' + tone(pnl)),
+      node('small', note), node('small', errors[period] || 'Leaderboard: PnL ' + usd(found.board) + ' · Vol ' + usd(found.volume) +
+        ' · PnL rank ' + rank(found.pnl_rank) + ' · Vol rank ' + rank(found.volume_rank)));
+    return card;
+  }));
+  const notes = (id, lines) => el(id).replaceChildren(
+    ...(errors.stats ? [errors.stats] : [...lines, reported]).map(line => node('p', line)));
+  text('fees', usd(stats?.fees_paid));
+  notes('feesNote', ['Paid, after refunds of ' + usd(stats?.fees_refunded) + '.',
+    'Maker rebates ' + usd(stats?.maker_rebate) + ' · Taker rebates ' + usd(stats?.taker_rebate)]);
+  text('rewards', usd(stats?.reward_income));
+  notes('rewardsNote', ['Yield ' + usd(stats?.yield_income) + ' · Referrals ' + usd(stats?.referral_income)]);
+}
+
+function showChart(series, error) {
+  const points = series?.points || [];
+  el('plot').hidden = !points.length;
+  if (!points.length) {
+    text('chartNote', error || (series?.skipped ? 'The profit history could not be read.' : 'No profit history is available.'));
+    return;
+  }
+  const values = points.map(([, value]) => value);
+  let low = Math.min(...values), high = Math.max(...values);
+  const range = usd(low) + ' to ' + usd(high);
+  // Whole dollars would repeat a label when the values are close together.
+  const label = value => show(value, high - low < 1000 ? dollars : wholeDollars);
+  const flat = label(low) === label(high);
+  text('high', flat ? '' : label(high));
+  text('middle', label((low + high) / 2));
+  text('low', flat ? '' : label(low));
+  if (flat) {
+    low -= 1;
+    high += 1;
+  }
+  const first = points[0][0], last = points.at(-1)[0];
+  // One point has no width, so draw it as a level line.
+  const plotted = points.length > 1 && last > first ? points : [[0, values.at(-1)], [1, values.at(-1)]];
+  const start = plotted[0][0], span = plotted.at(-1)[0] - start;
+  const line = plotted.map(([time, value]) =>
+    [480 * (time - start) / span, 214 - 208 * (value - low) / (high - low)].join(',')).join(' ');
+  el('line').setAttribute('points', line);
+  el('area').setAttribute('points', '0,214 ' + line + ' 480,214');
+  text('chartNote', 'Realized and open positions. ' + meaning + ' ' + when(first, 10) + ' to ' + when(last, 10) + ', latest ' + usd(values.at(-1)) +
+    ', range ' + range + '.' + (series.skipped ? ' ' + count.format(series.skipped) + ' unreadable points left out.' : ''));
+}
+
+const kinds = {
+  open: ['Open positions', ['Market', 'Outcome', 'Size', 'Avg', 'Now', 'Value', 'uPnL', 'Fees'], r => [
+    market(r), r.outcome || unavailable, show(r.size, shares), show(r.average, priced), show(r.price, priced),
+    usd(r.value), gain(r.pnl), usd(r.fees)]],
+  closed: ['Closed positions', ['Market', 'Outcome', 'Bought', 'Avg', 'Realized'], r => [
+    market(r), r.outcome || unavailable, usd(r.bought), show(r.average, priced), gain(r.pnl)]],
+  // Only a trade has a side.
+  activity: ['Activity', ['When', 'Type', 'Side', 'Market', 'USDC', 'Size'], r => [
+    when(r.timestamp), r.type || unavailable, r.side || (r.type === 'TRADE' ? unavailable : ''),
+    market(r), usd(r.cash), show(r.size, shares)]],
+  trades: ['Trades', ['When', 'Side', 'Market', 'Outcome', 'Px', 'Size'], r => [
+    when(r.timestamp), r.side || unavailable, market(r), r.outcome || unavailable, show(r.price, priced), show(r.size, shares)]]
+};
+
+let turn = 0;
+let ready = false;
+let kind = 'open';
+let list = null;
+
+function startTable(heads) {
+  const table = document.createElement('table');
+  const head = document.createElement('thead'), body = document.createElement('tbody');
+  const header = document.createElement('tr');
+  for (const label of heads) {
+    const th = node('th', label);
+    th.setAttribute('scope', 'col');
+    header.append(th);
+  }
+  head.append(header);
+  table.append(head, body);
+  el('rows').replaceChildren(table);
+  return body;
+}
+
+function addRows(page) {
+  const [, heads, cells] = kinds[kind];
+  for (const row of page.rows) {
+    // A position can move between pages. Repeated trades are real and stay.
+    if (row.token_id && list.tokens.has(row.token_id)) continue;
+    list.tokens.add(row.token_id);
+    list.body ||= startTable(heads);
+    const tr = document.createElement('tr');
+    for (const value of cells(row)) {
+      const td = document.createElement('td');
+      td.className = value.className === 'market' ? '' : 'mono';
+      td.append(value);
+      tr.append(td);
+    }
+    list.body.append(tr);
+    ++list.count;
+  }
+  list.excluded += page.excluded;
+  list.next = page.next;
+  if (!list.count) el('rows').replaceChildren(node('p', page.next ? 'No rows on this page.' : 'None', 'muted'));
+  text('rowsNote', count.format(list.count) + (list.count === 1 ? ' row' : ' rows') + (page.next ? ' so far.' : '.') +
+    (list.excluded ? ' ' + count.format(list.excluded) + ' for another wallet left out.' : ''));
+}
+
+async function loadRows() {
+  const current = list;
+  if (current.loading) return;
+  current.loading = true;
+  text('rowsNote', 'Loading…');
+  try {
+    const page = await get('overview/rows', {kind, ...(current.next ? {cursor: current.next} : {})});
+    if (current !== list) return;
+    addRows(page);
+  } catch (error) {
+    if (current !== list) return;
+    if (error.reason === 'cursor_refused') current.next = null;
+    text('rowsNote', error.reason === 'cursor_refused' ? error.message :
+      'These rows did not load. ' + (current.next ? 'Choose Load more' : 'Choose the tab') + ' to try again.');
+  } finally {
+    current.loading = false;
+  }
+  // A hidden button would drop the keyboard focus.
+  if (!list.next && document.activeElement === el('more')) el('rows').focus();
+  el('more').hidden = !list.next;
+}
+
+function openList() {
+  list = {tokens: new Set(), body: null, count: 0, excluded: 0, next: null, loading: false};
+  el('rows').replaceChildren();
+  el('rows').setAttribute('aria-label', kinds[kind][0]);
+  el('more').hidden = true;
+  return loadRows();
+}
+
+for (const name of Object.keys(kinds)) {
+  el(name).onclick = () => {
+    kind = name;
+    for (const other of Object.keys(kinds)) el(other).setAttribute('aria-pressed', String(other === name));
+    if (ready) return openList();
+  };
+}
+el('more').onclick = () => loadRows();
+
+async function loadRedeems(current) {
+  try {
+    const found = await get('overview/redeems');
+    if (current !== turn) return;
+    text('redeems', usd(found.total));
+    text('redeemsNote', (found.complete ? 'All ' : 'Newest ') + count.format(found.count) + (found.count === 1 ? ' redeem.' : ' redeems.') +
+      (found.excluded ? ' ' + count.format(found.excluded) + ' for another wallet left out.' : ''));
+  } catch {
+    if (current !== turn) return;
+    text('redeems', unavailable);
+    text('redeemsNote', 'The redeems did not load. Load the wallet again to retry.');
+  }
+}
+
+let sample = false;
+function showSample() {
+  sample = true;
+  el('search').hidden = el('audit').hidden = true;
+  el('sample').hidden = false;
+}
+
+async function load(address) {
+  const current = ++turn;
+  wallet = address;
+  ready = false;
+  list = null;
+  el('board').hidden = true;
+  el('empty').hidden = false;
+  text('status', 'Reading public data…');
+  if (!sample && !/^0x[\da-f]{40}$/i.test(address)) {
+    text('status', 'Enter a wallet address: 0x followed by 40 letters a to f or digits.');
+    return;
+  }
+  let data;
+  try {
+    data = await get('overview');
+    if (current !== turn) return;
+    showProfile(data, current);
+    showNumbers(data);
+    showChart(data.series, data.errors.series);
+  } catch (error) {
+    if (current === turn) text('status', error instanceof TypeError ? 'The dashboard returned an unreadable reply.' : error.message);
+    return;
+  }
+  if (data.demo) showSample();
+  text('redeems', '');
+  text('redeemsNote', 'Loading…');
+  el('empty').hidden = true;
+  el('board').hidden = false;
+  text('status', (sample ? 'Synthetic demo data' : 'Official Polymarket data') +
+    (Object.keys(data.errors).length ? '. Some parts did not load.' : ''));
+  ready = true;
+  await openList();
+  if (current === turn) return loadRedeems(current);
+}
+
+el('search').onsubmit = event => {
+  event.preventDefault();
+  return load(el('address').value.trim());
+};
+// The audit page reads the address once and removes it.
+el('audit').onclick = () => {
+  try {
+    sessionStorage.setItem('inspect', wallet);
+  } catch {
+    text('status', 'This browser blocked the handover. Copy the address to the other page.');
+    return;
+  }
+  location.assign('/');
+};
+get('mode').then(mode => {
+  if (!mode.demo) return;
+  showSample();
+  return load('');
+}).catch(error => { if (!turn) text('status', error.message); });
+</script>
+</body></html>

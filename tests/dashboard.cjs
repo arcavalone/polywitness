@@ -36,7 +36,7 @@ function element(tagName) {
   };
 }
 
-function boot(hash = '') {
+function boot(hash = '', saved = {}) {
   const nodes = new Map();
   function el(id) {
     if (!nodes.has(id)) nodes.set(id, element(['assets', 'action'].includes(id) ? 'select' : 'div'));
@@ -46,7 +46,7 @@ function boot(hash = '') {
   const pending = [];
   const timers = [];
   let refresh;
-  const kept = new Map();
+  const kept = new Map(Object.entries(saved));
   const page = {
     URLSearchParams, setTimeout(run, delay) { timers.push({run, delay}); },
     setInterval(run) { refresh = run; },
@@ -1266,6 +1266,30 @@ async function testCollection() {
   demo.catch(() => {});
 }
 
+async function testHandover() {
+  assert.match(html, /<a href="\/overview">Wallet overview<\/a><a href="\/" aria-current="page">Audit and replay<\/a>/);
+  const address = '0x' + '0'.repeat(36) + 'AbCd';
+  const h = boot('', {inspect: address});
+  assert.equal(h.page.sessionStorage.getItem('inspect'), null, 'The address must be read only once');
+  assert.equal(h.el('wallet').value, address);
+  await h.reply('mode?', {tape: false});
+  const request = h.take('wallet?');
+  assert.equal(request.headers['X-Wallet'], address);
+  request.send({audit: {}, activity: []});
+  await h.reply('mode?', {tape: false});
+  assert.equal(h.el('audit').hidden, false);
+  assert.equal(h.pending.length, 0);
+
+  const wrong = boot('', {inspect: 'not an address'});
+  await wrong.reply('mode?', {tape: false});
+  assert.equal(wrong.el('wallet').value, '');
+  assert.equal(wrong.pending.length, 0, 'Only an address starts an inspection');
+
+  const demo = boot('', {inspect: address});
+  await demo.reply('mode?', {demo: true});
+  demo.take('wallet?demo=1');
+}
+
 async function run() {
   testMarkup();
   testNumberLayout();
@@ -1282,6 +1306,7 @@ async function run() {
   await testResult();
   await testDepthAndReplay();
   await testCollection();
+  await testHandover();
 }
 
 const timer = setTimeout(() => { throw Error('Unanswered synthetic request'); }, 30000);

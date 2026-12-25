@@ -809,8 +809,18 @@ class LocalPage(unittest.TestCase):
         self.app.tape = Client("http://127.0.0.1", SimpleNamespace(request=delayed))
         self.server.deadline = 0.15
         url = self.url + "/api/tape/health"
+        original = Page.answer
+
+        def expired(page, *args, **kwargs):
+            # A wait may end just before the deadline, and the caller's own 503 would
+            # then be sent. Hold it so the reply always comes from the deadline check.
+            while (left := page.expires - time.monotonic()) > 0:
+                time.sleep(left)
+            return original(page, *args, **kwargs)
+
         try:
-            reply = Urllib().request(url)
+            with patch.object(Page, "answer", expired):
+                reply = Urllib().request(url)
             self.assertTrue(entered.is_set())
             self.assertEqual(reply.status, 503)
             self.assertEqual(

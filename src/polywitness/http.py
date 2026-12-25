@@ -58,8 +58,9 @@ class RemoteError(RuntimeError):
 class ReplyTooLarge(RuntimeError):
     """Not an OSError: asking again would only download the same reply again."""
 
-    def __init__(self):
-        super().__init__(f"The server's reply is larger than {MAX_REPLY >> 20} MiB.")
+    def __init__(self, limit=None):
+        limit = MAX_REPLY if limit is None else limit
+        super().__init__(f"The server's reply is larger than {limit >> 20} MiB.")
 
 
 def read_reply(reply):
@@ -77,6 +78,18 @@ def read_reply(reply):
             raise ReplyTooLarge
         parts.append(part)
     return b"".join(parts)
+
+
+def read_capped(reply, limit):
+    """Read a small reply whole, or refuse it at its first byte over the limit."""
+    if reply.length is not None:
+        if reply.length > limit:
+            raise ReplyTooLarge(limit)
+        return reply.read()
+    body = reply.read(limit + 1)
+    if len(body) > limit:
+        raise ReplyTooLarge(limit)
+    return body
 
 
 class Transport(Protocol):
@@ -134,7 +147,7 @@ def resolve(host, port, secure, expires):
 
 
 class Urllib:
-    def request(self, url, body=None, timeout=10):
+    def request(self, url, body=None, timeout=10, *, limit=None):
         expires = time.monotonic() + time_left(timeout)
         guard(url)
         parts = urlsplit(url)
@@ -213,6 +226,9 @@ class Urllib:
             conn.sock = sock
             conn.request(method, target, body, headers)
             with conn.getresponse() as reply:
+                if limit is not None:
+                    body = read_capped(reply, limit)
+                    return Response(reply.status, body, dict(reply.headers.items()))
                 return Response(reply.status, read_reply(reply), dict(reply.headers.items()))
         except http.client.HTTPException as exc:
             raise OSError("invalid HTTP response") from exc
