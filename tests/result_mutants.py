@@ -287,7 +287,7 @@ CASES = [
     case(
         "saved page renders on the dashboard origin",
         "server",
-        "Page.do_GET",
+        "Lookup.run",
         '"text/plain"',
         '"text/html"',
         "test_web.LocalPage.test_result_routes",
@@ -619,7 +619,7 @@ CASES = [
     case(
         "saved page label follows the request",
         "server",
-        "Page.dispatch",
+        "Lookup.dispatch",
         "synthetic=ledger.synthetic",
         "synthetic=example",
         "test_web.LocalPage.test_result_routes",

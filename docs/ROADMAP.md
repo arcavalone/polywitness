@@ -13,7 +13,9 @@ From 1.0, these stay compatible until the next major version:
 
 ## Before 1.0
 
-- Test on macOS, real phones and with screen readers.
+- Test on macOS, on Android phones and with screen readers.
+- Open recorded order books on a paired phone.
+- Start and stop one wallet collection from a paired phone.
 - Test the container setup from a clean machine.
 - Run long live recordings and collect several large public wallets with the release candidate.
 - Check conversion and fee results against independent records with matching cutoffs. The venue-style estimate stays experimental until this is done.

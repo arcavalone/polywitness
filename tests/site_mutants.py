@@ -32,7 +32,7 @@ CALL = "pump:SolanaClient.call"
 SPACING = "pump:SolanaClient.__init__"
 LATER = "hyper:Pages.later"
 HISTORY = "pump:history"
-SITE = "server:Page.other_site"
+SITE = "server:Lookup.other_site"
 ROWS = "hyper:rows"
 
 CASES = [
@@ -809,7 +809,7 @@ CASES = [
     ),
     case(
         "an unknown site is Polymarket",
-        "server:Page.overview",
+        "server:Lookup.overview",
         'params.get("site", "polymarket") != "polymarket"',
         'params.get("site") in app.sites',
         "route.refusals",

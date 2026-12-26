@@ -1,0 +1,382 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Polywitness · Wallet overview</title>
+<meta
+    http-equiv="Content-Security-Policy"
+    content="default-src 'none';style-src 'unsafe-inline';script-src 'self';worker-src 'self';form-action 'none';connect-src 'self' https://data-api.polymarket.com https://polymarket.com https://api.hyperliquid.xyz https://api.mainnet-beta.solana.com ;manifest-src 'self';img-src 'self' https://polymarket-upload.s3.us-east-2.amazonaws.com ;base-uri 'none'"
+  /><link rel="manifest" href="./manifest.webmanifest" />
+  <link rel="apple-touch-icon" href="./180.png" /><link
+    rel="icon"
+    href="./192.png"
+  />
+  <meta name="theme-color" content="#111b29" /><meta
+    name="mobile-web-app-capable"
+    content="yes"
+  />
+<style>
+:root {
+  color-scheme: dark;
+  --bg: #080e17; --panel: #111b29; --raised: #162436; --line: #29394e;
+  --text: #eef5ff; --muted: #abbdd2; --blue: #8ebaff; --green: #5ce0bb; --red: #ff9aa8; --gold: #e7c36a;
+  --button: #2b66d9; --on-button: #ffffff; --chosen: #1d3659; --on-chosen: #8ebaff; --focus: #8ebaff;
+  --side: max(3%, (100% - 1380px) / 2); --mono: ui-monospace, Consolas, monospace;
+}
+:root[data-theme="light"] {
+  color-scheme: light;
+  --bg: #eff3f9; --panel: #ffffff; --raised: #f5f8fd; --line: #d6e0eb;
+  --text: #102034; --muted: #486076; --blue: #194fb7; --green: #00684f; --red: #a82a40; --gold: #7a5200;
+  --button: #194fb7; --on-button: #ffffff; --chosen: #e6f0ff; --on-chosen: #194fb7; --focus: #194fb7;
+}
+* { box-sizing: border-box; min-width: 0; }
+[hidden] { display: none !important; }
+html { scroll-padding: 84px 0 16px; }
+body { margin: 0; min-height: 100vh; background: var(--bg); color: var(--text); font: 14px/1.45 system-ui, sans-serif; font-variant-numeric: tabular-nums; }
+header, .lookup, main, footer { padding-inline: max(var(--side), env(safe-area-inset-left)) max(var(--side), env(safe-area-inset-right)); }
+header {
+  display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; padding-block: 12px;
+  background: var(--panel); border-bottom: 1px solid var(--line); position: sticky; top: 0; z-index: 2;
+}
+.brand { display: flex; align-items: center; gap: 8px; margin-right: auto; font-size: 21px; font-weight: 700; letter-spacing: -.75px; }
+.brand svg { width: 34px; height: 34px; }
+a { color: var(--blue); }
+.choice { display: flex; align-items: center; gap: 8px; color: var(--muted); font-weight: 600; }
+select {
+  max-width: 100%; min-width: 44px; min-height: 44px; padding: 4px 10px; border: 1px solid var(--muted); border-radius: 8px;
+  background: var(--panel); color: var(--text); font: 600 14px/1.3 system-ui, sans-serif; cursor: pointer;
+}
+header a {
+  display: flex; align-items: center; min-height: 44px; padding: 4px 12px; border-radius: 8px;
+  color: var(--muted); font-weight: 600; text-decoration: none;
+}
+button {
+  min-width: 44px; min-height: 44px; padding: 4px 12px; border: 0; border-radius: 8px;
+  background: none; color: var(--muted); font: 600 14px/1.3 system-ui, sans-serif; cursor: pointer;
+}
+button:hover, header a:hover, [aria-pressed="true"] { background: var(--chosen); color: var(--on-chosen); }
+button.edged { border: 1px solid var(--line); }
+button.main { background: var(--button); color: var(--on-button); }
+button:active { box-shadow: inset 0 0 0 2px var(--focus); }
+:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+.lookup { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; padding-top: 16px; }
+.lookup p { margin: 0; }
+.search { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; flex: 0 1 800px; }
+.search [for="address"] { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+input {
+  flex: 1 1 170px; min-height: 44px; padding: 10px 12px; border: 1px solid var(--muted); border-radius: 8px;
+  background: var(--panel); color: var(--text); font: 13px var(--mono);
+}
+input::placeholder { color: var(--muted); opacity: 1; }
+.check { display: flex; align-items: center; gap: 8px; min-height: 44px; padding-inline: 4px; color: var(--muted); cursor: pointer; }
+.check input { flex: none; width: 20px; min-height: 20px; margin: 0; accent-color: var(--button); }
+#rememberNote:empty { display: none; }
+#status { color: var(--muted); }
+#sample { color: var(--gold); font-weight: 600; }
+main { padding-block: 16px; }
+#board { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 16px; }
+.card { padding: 20px; background: var(--panel); border: 1px solid var(--line); border-radius: 14px; overflow-wrap: break-word; }
+#profileCard { grid-column: span 5; display: flex; flex-direction: column; justify-content: space-between; gap: 16px; }
+#chartCard { grid-column: span 7; }
+#paymentsCard { grid-column: 1 / -1; }
+#recordsCard { grid-column: span 8; }
+#periodsCard { grid-column: span 4; }
+h1, h2, p { margin: 0; }
+h1 { font-size: 24px; line-height: 1.25; letter-spacing: -.7px; }
+h2 { font-size: 18px; letter-spacing: -.35px; }
+small, footer, .muted { color: var(--muted); font-size: 13px; font-weight: 400; }
+small { display: block; }
+p.mono, td.mono { font-family: var(--mono); }
+.pos { color: var(--green); }
+.neg { color: var(--red); }
+.value { display: block; font-size: 22px; line-height: 1.3; font-weight: 700; letter-spacing: -.5px; }
+.identity { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: flex-start; }
+.identity > div:nth-child(2) { flex: 1 1 200px; overflow-wrap: anywhere; }
+#avatar { flex: none; width: 48px; height: 48px; border-radius: 50%; overflow: hidden; display: grid; place-items: center; background: var(--chosen); color: var(--on-chosen); font-size: 22px; font-weight: 700; }
+#avatar img { width: 48px; height: 48px; object-fit: cover; }
+#bio { margin-top: 4px; }
+.result { padding-top: 16px; border-top: 1px solid var(--line); }
+#pnl { font-size: 40px; line-height: 1.25; }
+#pnl.long { font-size: 26px; }
+/* A long figure moves to its own line before it could break. */
+.stats { display: flex; flex-wrap: wrap; gap: 16px; }
+.stats > div { flex: 1 1 110px; min-width: auto; max-width: 100%; }
+.facts { display: flex; flex-wrap: wrap; gap: 4px 20px; align-items: center; padding-top: 12px; border-top: 1px solid var(--line); }
+#audit { margin-left: auto; }
+.plot { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 14px; margin: 16px 6px 8px; font-size: 12px; color: var(--muted); }
+.axis { display: flex; flex-direction: column; justify-content: space-between; text-align: right; }
+#chart { display: block; width: 100%; height: 220px; overflow: visible; }
+#area { fill: var(--blue); opacity: .1; }
+.controls { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; justify-content: space-between; margin-top: 8px; }
+.group { display: flex; }
+.group button { padding: 4px 12px; }
+.controls svg { display: block; width: 20px; height: 20px; margin: auto; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+#read { color: var(--blue); font: 600 15px var(--mono); }
+#chart { cursor: crosshair; touch-action: pan-y; }
+#chart path, #chart polyline { fill: none; vector-effect: non-scaling-stroke; }
+#line, #dot { stroke: var(--blue); stroke-width: 3; stroke-linejoin: round; stroke-linecap: round; }
+/* A line without length keeps the dot round in a stretched drawing. */
+#dot { stroke-width: 11; }
+#mark { stroke: var(--blue); stroke-dasharray: 3 4; }
+/* A bar gets wider with the drawing. */
+#chart path.bar { vector-effect: none; }
+#gains { stroke: var(--green); }
+#losses { stroke: var(--red); }
+#zeros { stroke: var(--muted); }
+.ends { display: flex; justify-content: space-between; gap: 8px; }
+.tabs { display: flex; flex-wrap: wrap; gap: 4px; margin: 12px 0; border-bottom: 1px solid var(--line); }
+.tabs button { border-radius: 0; }
+.tabs [aria-pressed="true"] { background: none; box-shadow: inset 0 -3px var(--blue); }
+.scroll { max-height: 460px; overflow: auto; }
+table { width: 100%; border-collapse: collapse; }
+th { padding: 14px 10px; background: var(--raised); color: var(--muted); font-size: 13px; font-weight: 600; text-align: right; }
+td { padding: 4px 10px; height: 48px; border-bottom: 1px solid var(--line); text-align: right; }
+th, td.mono { white-space: nowrap; }
+td.mono small { max-width: 14ch; margin-left: auto; white-space: normal; font-family: system-ui, sans-serif; }
+.name { min-width: 11rem; text-align: left; overflow-wrap: anywhere; }
+.words { min-width: 6rem; overflow-wrap: anywhere; }
+th:first-child, td:first-child { text-align: left; }
+td a { display: inline-flex; align-items: center; min-width: 44px; min-height: 44px; }
+.after { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; margin-top: 12px; }
+.period button { padding: 6px 8px; text-align: left; }
+.period button:disabled { background: none; color: var(--muted); cursor: default; box-shadow: none; }
+.period button small { color: inherit; }
+.period > button { flex: 1 1 88px; min-width: auto; max-width: 100%; }
+.period > .detail { flex: 1.65 1 145px; min-width: auto; max-width: 100%; }
+.period { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; padding: 12px 0; border-top: 1px solid var(--line); }
+#periods { margin-top: 12px; }
+.period .value { font-size: 16px; letter-spacing: 0; }
+.detail { display: flex; flex-wrap: wrap; gap: 4px 10px; }
+.detail small { flex: 1 1 90px; min-width: auto; max-width: 100%; font-size: 12px; }
+.detail b { display: block; color: var(--text); font-size: 13px; font-weight: 600; }
+.payments { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; }
+.payments .value { margin: 4px 0; font-size: 26px; }
+.payments p { margin-top: 2px; color: var(--muted); font-size: 13px; }
+#balances p { color: var(--text); font-size: 17px; font-weight: 700; }
+#balances small { font-size: 13px; }
+#balances { max-height: 190px; overflow: auto; }
+#picker { flex-wrap: wrap; margin-bottom: 12px; }
+.copy { padding: 4px 0; white-space: nowrap; color: var(--blue); font-family: var(--mono); }
+#parts { display: none; }
+footer { padding-bottom: calc(32px + env(safe-area-inset-bottom)); }
+@media (min-width: 741px) {
+  #board[data-site="hyperliquid"] .payments { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+#board[data-site="pumpfun"] .words { min-width: 0; }
+@media (min-width: 1001px) {
+  #board[data-site="pumpfun"] #profileCard { grid-column: span 3; align-self: start; }
+  #board[data-site="pumpfun"] #recordsCard { grid-column: span 9; }
+}
+@media (max-width: 1200px) {
+  .payments { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .detail small { display: flex; flex: 1 0 100%; flex-wrap: wrap; justify-content: space-between; gap: 0 8px; }
+}
+@media (max-width: 1000px) {
+  html { scroll-padding-top: 16px; }
+  header { position: static; }
+  #board { display: flex; flex-direction: column; }
+}
+@media (min-width: 741px) and (max-width: 1000px) {
+  .detail small { display: block; flex: 1 1 90px; }
+}
+@media (max-width: 740px) {
+  header { padding-block: 8px; }
+  header a, #mode { padding-inline: 8px; font-size: 13px; }
+  .brand { font-size: 18px; }
+  .brand svg { width: 29px; height: 29px; }
+  .lookup { padding-top: 12px; }
+  .search { flex: 1 1 100%; }
+  /* A smaller size makes some phones zoom in on the box. */
+  input, select { font-size: 16px; }
+  main { padding-block: 12px; }
+  #board { gap: 12px; }
+  .card { padding: 16px; border-radius: 12px; }
+  h1 { font-size: 19px; }
+  #pnl { font-size: 32px; }
+  #pnl.long { font-size: 21px; }
+  /* One part at a time, chosen in a bar that stays in reach of a thumb. */
+  #board[data-view="overview"] > :not([data-in~="overview"]), #board[data-view="chart"] > :not([data-in~="chart"]),
+  #board[data-view="records"] > :not([data-in~="records"]), #board[data-view="payments"] > :not([data-in~="payments"]) { display: none; }
+  html { --bar: calc(70px + env(safe-area-inset-bottom)); scroll-padding-bottom: calc(var(--bar) + 12px); }
+  body { padding-bottom: var(--bar); }
+  #parts {
+    display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 4px; position: fixed; inset: auto 0 0; z-index: 2; height: var(--bar);
+    padding: 6px max(6px, env(safe-area-inset-right)) calc(6px + env(safe-area-inset-bottom)) max(6px, env(safe-area-inset-left));
+    background: var(--panel); border-top: 1px solid var(--line);
+  }
+  #parts button { padding: 4px 0; font-size: 12px; }
+  #parts svg { display: block; width: 20px; height: 20px; margin: 0 auto 2px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+  footer { padding-bottom: 16px; }
+  .stats .value { font-size: 17px; }
+  .stats > div { flex-basis: 84px; }
+  #chart { height: 180px; }
+  .tabs { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 0; }
+  .tabs button { padding: 4px 0; font-size: 13px; }
+  .group:first-child { display: grid; flex: 1 1 100%; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .group:first-child button { padding: 4px 0; }
+  #read { font-size: 13px; }
+  .payments { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+  /* Each row becomes a small card with its headings beside the figures. */
+  .scroll { max-height: none; overflow: visible; }
+  table, tbody { display: block; }
+  thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  tr { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px 8px; padding: 16px 0; border-bottom: 1px solid var(--line); }
+  td, td:first-child { display: block; height: auto; min-width: 0; padding: 0; border: 0; text-align: left; }
+  td.mono { white-space: normal; overflow-wrap: break-word; font-size: 13px; }
+  td.name { grid-column: 1 / -1; font-weight: 600; }
+  /* An exact amount can have more than twenty digits. */
+  td.mono small { max-width: none; }
+  td.whole { grid-column: 1 / -1; }
+  td:empty { display: none; }
+  td::before { content: attr(data-label); display: block; color: var(--muted); font: 12px system-ui, sans-serif; }
+}
+@media (max-width: 620px) {
+  header { display: grid; grid-template-columns: minmax(0, 1fr) auto; }
+  header a { justify-self: start; padding-left: 0; }
+  #mode { justify-self: end; }
+}
+.disclosure { order: 3; flex-basis:100%; overflow-wrap:anywhere; color:var(--muted) }
+#setup { color:var(--text);background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:20px;max-width:min(390px,90vw);line-height:1.5 }
+#setup::backdrop {background:rgb(0 0 0 / 50%)}
+#setup button {margin-top:12px}
+#search input {min-width:0}
+@media(max-width:740px){#search input{flex:1 1 100%;font-size:16px}#search button{flex:1}#install,#mode{min-height:44px}}
+@media(max-width:740px){header{display:grid;grid-template-columns:minmax(0,1fr) auto}.choice{grid-area:2/1}#install{grid-area:2/2}#mode{grid-area:1/2}}
+</style>
+</head>
+<body>
+<header>
+  <div class="brand"><svg viewBox="0 0 200 200" aria-hidden="true"><rect rx="28" width="200" height="200" fill="#2e5cff"/><path d="M46 63L154 31V169L46 137ZM46 63L154 100L46 137" fill="none" stroke="#fff" stroke-width="11" stroke-linejoin="round"/><path d="M24 100Q100 42 176 100Q100 158 24 100Z" fill="#2e5cff" stroke="#fff" stroke-width="8" stroke-linejoin="round"/><circle cx="100" cy="100" r="18" fill="#fff"/></svg>Polywitness</div>
+  <label class="choice">Site <select id="site" autocomplete="off">
+    <option value="polymarket">Polymarket</option>
+    <option value="hyperliquid">Hyperliquid</option>
+    <option value="pumpfun">Pump.fun</option>
+  </select></label>
+  <button class="edged" id="install" type="button">Install app</button>
+  <button class="edged" id="mode" type="button">Light mode</button>
+</header>
+<div class="lookup">
+  <form class="search" id="search">
+    <label for="address">Public wallet address</label>
+    <input id="address" type="text" autocomplete="off" spellcheck="false" required>
+    <button class="main" id="load" type="submit">Load</button><button class="edged" id="reset" type="button">Demo</button>
+
+  </form>
+  <small class="disclosure" id="disclosure"></small>
+  <p id="sample" hidden>Synthetic demo. Every name and figure on this page is made up.</p>
+  <div id="status" role="status"></div>
+</div>
+<main>
+  <section class="card" id="empty">
+    <h1 id="emptyTitle"></h1>
+    <p class="muted" id="emptyNote"></p>
+  </section>
+  <div id="board" data-view="overview" hidden>
+    <section class="card" id="profileCard" data-in="overview" aria-labelledby="name">
+      <div class="identity">
+        <div id="avatar" aria-hidden="true"></div>
+        <div>
+          <h1 id="name"></h1>
+          <p class="mono muted" id="shown"></p>
+          <p class="muted" id="tier"></p>
+          <p class="muted" id="bio"></p>
+        </div>
+        <p class="muted" id="joined"></p>
+      </div>
+      <div class="result">
+        <h2 class="muted" id="resultTitle"></h2>
+        <strong class="value" id="pnl"></strong>
+        <p class="muted" id="pnlNote"></p>
+      </div>
+      <div class="stats">
+        <div><small id="portfolioTitle"></small><strong class="value" id="portfolio"></strong><small id="portfolioNote"></small></div>
+        <div id="pnlRankBox"><small>PnL rank</small><strong class="value" id="pnlRank"></strong><small id="pnlRankNote"></small></div>
+        <div id="volumeRankBox"><small>Volume rank</small><strong class="value" id="volumeRank"></strong><small id="volumeRankNote"></small></div>
+      </div>
+      <div class="facts muted" id="facts"><span id="markets"></span><span id="count"></span><span id="views"></span></div>
+    </section>
+    <section class="card" id="chartCard" data-in="overview chart" aria-labelledby="chartTitle">
+      <h2 id="chartTitle">PnL history</h2>
+      <div class="controls" id="controls" hidden>
+        <div class="group" role="group" aria-label="Part of the history">
+          <button id="range-day" type="button" aria-pressed="false">Day</button>
+          <button id="range-week" type="button" aria-pressed="false">Week</button>
+          <button id="range-month" type="button" aria-pressed="false">Month</button>
+          <button id="range-all" type="button" aria-pressed="true">All time</button>
+        </div>
+        <div id="read"></div>
+        <div class="group" role="group" aria-label="Chart style">
+          <button id="as-line" type="button" aria-pressed="true" aria-label="Line" title="Line"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 17l6-5 4 2 5-8 5-2"/></svg></button>
+          <button id="as-steps" type="button" aria-pressed="false" aria-label="Steps" title="Steps"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 18h6v-5h7V6h7"/></svg></button>
+          <button id="as-bars" type="button" aria-pressed="false" aria-label="Bars" title="Bars"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20v-8M10 20V4M16 20V9M22 20V6"/></svg></button>
+        </div>
+      </div>
+      <div class="plot" id="plot" hidden>
+        <svg id="chart" viewBox="0 0 480 220" preserveAspectRatio="none" role="slider" tabindex="0" aria-label="PnL history, one point at a time" aria-describedby="chartNote" aria-valuemin="0">
+          <path d="M0 6H480M0 110H480M0 214H480" stroke="var(--line)"/>
+          <polygon id="area" points=""/>
+          <polyline id="line" points=""/>
+          <path class="bar" id="gains" d=""/><path class="bar" id="losses" d=""/><path class="bar" id="zeros" d=""/>
+          <path id="mark" d=""/><path id="dot" d=""/>
+        </svg>
+        <div class="axis" aria-hidden="true"><span id="high"></span><span id="middle"></span><span id="low"></span></div>
+        <div class="ends" aria-hidden="true"><span id="from"></span><span id="to"></span></div>
+      </div>
+      <p class="muted" id="chartNote"></p>
+    </section>
+    <section id="paymentsCard" data-in="overview payments">
+      <div class="payments">
+        <div class="card" id="feesCard"><h2>Fees</h2><strong class="value" id="fees"></strong><div id="feesNote"></div><p id="feesOpen"></p></div>
+        <div class="card" id="rebatesCard"><h2>Rebates</h2><strong class="value" id="rebates"></strong><p id="maker"></p><p id="taker"></p><div id="rebatesNote"></div></div>
+        <div class="card" id="redeemsCard"><h2>Redeems</h2><strong class="value" id="redeems"></strong><p id="redeemsNote"></p><p id="ready"></p></div>
+        <div class="card" id="rewardsCard"><h2>Rewards</h2><strong class="value" id="rewards"></strong><p id="rewardsCount"></p><div id="rewardsNote"></div></div>
+        <div class="card" id="balancesCard"><h2>Balances</h2><div id="balances" role="region" aria-label="Balances" tabindex="0"></div><p id="balancesNote"></p></div>
+        <div class="card" id="spentCard"><h2>Fees paid</h2><strong class="value" id="spent"></strong><p id="spentNote"></p></div>
+        <div class="card" id="accountCard"><h2>Account mode</h2><strong class="value" id="account"></strong><p id="accountNote"></p></div>
+      </div>
+      <div class="after"><p class="muted" id="extrasNote" role="status"></p><button class="edged" id="refresh" type="button">Refresh</button></div>
+    </section>
+    <section class="card" id="recordsCard" data-in="records" aria-labelledby="recordsTitle">
+      <h2 id="recordsTitle">Wallet records</h2>
+      <div class="tabs" role="group" aria-label="Rows to show">
+        <button id="open" type="button" aria-pressed="true">Open positions</button>
+        <button id="closed" type="button" aria-pressed="false">Closed</button>
+        <button id="activity" type="button" aria-pressed="false">Activity</button>
+        <button id="trades" type="button" aria-pressed="false">Trades</button>
+        <button id="positions" type="button" aria-pressed="false">Positions</button>
+        <button id="orders" type="button" aria-pressed="false">Orders</button>
+        <button id="fills" type="button" aria-pressed="false">Fills</button>
+        <button id="coins" type="button" aria-pressed="false">Coins held</button>
+        <button id="swaps" type="button" aria-pressed="false">Trades</button>
+      </div>
+      <div class="choice" id="picker" hidden><label for="exchange">Exchange</label><select id="exchange" autocomplete="off"></select></div>
+      <p class="muted" id="exchangeNote" role="status" hidden></p>
+      <div class="scroll" id="rows" role="region" aria-label="Open positions" tabindex="0"></div>
+      <div class="after"><p class="muted" id="rowsNote" role="status"></p><button class="edged" id="more" type="button" hidden>Load more</button></div>
+      <p class="muted" id="copied" role="status"></p>
+    </section>
+    <section class="card" id="periodsCard" data-in="chart" aria-labelledby="periodsTitle">
+      <h2 id="periodsTitle">Period comparison</h2>
+      <p class="muted" id="periodsNote"></p>
+      <div id="periods"></div>
+    </section>
+  </div>
+</main>
+<footer><span id="about"></span> Times are in UTC.<br>Independent open-source project. Not affiliated with or endorsed by <span id="owner"></span>.</footer>
+<nav id="parts" aria-label="Parts of the wallet" hidden>
+  <button id="see-overview" type="button" aria-pressed="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z"/></svg>Overview</button>
+  <button id="see-chart" type="button" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3v18h18M6 15l5-5 4 3 6-8"/></svg>Chart</button>
+  <button id="see-records" type="button" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 3h16v18H4zM8 8h8M8 12h8M8 16h5"/></svg>Records</button>
+  <button id="see-payments" type="button" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h18v13H3zM3 7V5l14-2v4M21 11h-6v5h6"/></svg><span id="paymentsTitle"></span></button>
+</nav>
+<dialog id="setup" aria-labelledby="setup-title">
+    <h2 id="setup-title">Install Polywitness</h2>
+    <p id="instructions"></p>
+    <p id="state" role="status">Preparing the offline demo…</p>
+    <form method="dialog"><button>Close</button></form>
+  </dialog>
+<script src="./data.js"></script>
+<script src="./venues.js"></script><script src="./pump.js"></script><script src="./examples.js"></script><script src="./overview.js"></script>
+<script src="./install.js"></script>
+</body></html>

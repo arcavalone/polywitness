@@ -170,7 +170,7 @@ CASES = [
     case(
         "upstream words reach a table error",
         "server",
-        "Page.overview",
+        "Lookup.overview",
         "PaginationError, RemoteError:",
         "PaginationError:",
         ROUTES + "test_unreadable_reply",
@@ -250,7 +250,7 @@ CASES = [
     case(
         "slow venue only says busy",
         "server",
-        "Page.overview",
+        "Lookup.overview",
         "Polymarket took too long to answer. Try again.",
         "busy",
         ROUTES + "test_deadline",
@@ -258,7 +258,7 @@ CASES = [
     case(
         "unreadable reply blames the request",
         "server",
-        "Page.overview",
+        "Lookup.overview",
         "except json.JSONDecodeError, UnicodeDecodeError, PaginationError, RemoteError:",
         "except MemoryError:",
         ROUTES + "test_unreadable_reply",
@@ -596,7 +596,7 @@ CASES = [
     case(
         "picture is sent as text",
         "server",
-        "Page.do_GET",
+        "Lookup.run",
         "if path == PICTURE:",
         "if False:",
         ROUTES + "test_picture",
@@ -620,7 +620,7 @@ CASES = [
     case(
         "refused cursor shows upstream text",
         "server",
-        "Page.overview",
+        "Lookup.overview",
         "except CursorRefused:",
         "except KeyError:",
         ROUTES + "test_refused_cursor",
@@ -628,7 +628,7 @@ CASES = [
     case(
         "demo asks the real venue",
         "server",
-        "Page.overview",
+        "Lookup.overview",
         "app.venue if demo else app.client",
         "app.client",
         ROUTES + "test_demo",
@@ -636,15 +636,15 @@ CASES = [
     case(
         "demo needs an address",
         "server",
-        "Page.overview",
-        'app.example if demo else self.headers.get("X-Wallet", "")',
-        'self.headers.get("X-Wallet", "")',
+        "Lookup.overview",
+        "app.example if demo else self.wallet",
+        "self.wallet",
         ROUTES + "test_demo",
     ),
     case(
         "demo mode is ignored",
         "server",
-        "Page.dispatch",
+        "Lookup.dispatch",
         "params, example or app.demo)",
         "params, example)",
         ROUTES + "test_demo",
@@ -1268,7 +1268,7 @@ CASES = [
     case(
         "own limit looks like a busy site",
         "server",
-        "Page.other_site",
+        "Lookup.other_site",
         "except Full:",
         "except ZeroDivisionError:",
         "test_sites.SiteRoutes.test_full_limit_is_busy",

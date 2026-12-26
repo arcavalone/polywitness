@@ -9,7 +9,7 @@ from decimal import Decimal
 from importlib.resources import files
 from itertools import batched
 from pathlib import Path
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs, urlencode, urlsplit
 
 from ..demo.generate import recording, wallet
 from ..demo.overview import DemoVenue
@@ -30,6 +30,7 @@ from ..wallet.overview import Pictures, extras, overview, picture, picture_type,
 from ..wallet.page import page
 from ..wallet.report import render
 from ..wallet.verify import verified_snapshot
+from . import phone_page, saved
 from .collect import ROUTES as COLLECT_ROUTES
 from .collect import Collections, Refused, loopback, rejection
 
@@ -38,6 +39,17 @@ CHART_BUCKETS = 200
 LEDGER_ROWS = 500_000
 PAGES = {"/": "index.html", "/overview": "overview.html"}
 PICTURE = "/api/overview/picture"
+# A cold summary requires ten calls at three tokens per second.
+DEADLINE = 8
+# The only paths a phone may ask for, with the names each one takes.
+PHONE_PATHS = {
+    "/api/wallet": frozenset(),
+    "/api/ledger": frozenset({"id", "offset", "action", "q", "market", "line"}),
+    "/api/mode": frozenset(),
+    "/api/overview": frozenset({"site"}),
+    "/api/overview/extras": frozenset({"site", "part"}),
+    "/api/overview/rows": frozenset({"site", "kind", "cursor", "exchange"}),
+}
 PLAIN_PATH = re.compile(r"(?:/(?!\.)[\w.-]+)+", re.ASCII)
 
 
@@ -114,11 +126,11 @@ class WalletAudits:
         """Call with the lock held."""
         return self.collections is not None and self.collections.holds(path)
 
-    def start(self, app, root, address):
+    def start(self, app, root, address, *, limit=2):
         path = directory(root, address)
         with self.lock:
             # Followers poll instead of tying up another request handler.
-            if path in self.active or len(self.active) >= 2 or self.collecting(path):
+            if path in self.active or len(self.active) >= limit or self.collecting(path):
                 return None
             self.active.add(path)
             cached = self.ready.pop(path, None)
@@ -172,6 +184,37 @@ class WalletAudits:
         ):
             return None
         return fee, state, payload, view.get("ledger", {}).get("key")
+
+
+def static(name):
+    return files("polywitness.web").joinpath("static", name).read_bytes()
+
+
+def phone_files():
+    """Build the phone's page from the desktop one, with every script in its own file."""
+    page = static("overview.html").decode()
+    head, script, tail = re.split(r"<script>\n|</script>\n", page)
+    if page.count("<script") != 1 or head.count("</head>") != 1:
+        raise ValueError("overview.html must have one inline script")
+    markup, audit = phone_page.build(static("index.html").decode(), static("saved.js").decode())
+    head = head.replace(
+        "</head>",
+        '<template id="savedPage">'
+        + markup
+        + '</template>\n<link rel="stylesheet" href="/phone.css">\n</head>',
+    )
+    # phone.js comes first, so the page finds its way of asking ready.
+    names = ("/phone.js", "/overview.js", "/audit.js")
+    scripts = "".join(f'<script src="{name}"></script>\n' for name in names)
+    code = "text/javascript; charset=utf-8"
+    return {
+        "/": ((head + scripts + tail).encode(), "text/html; charset=utf-8"),
+        "/overview.js": (("(() => {\n" + script + "\n})();").encode(), code),
+        "/audit.js": (audit.encode(), code),
+        "/phone.js": (static("phone.js"), code),
+        "/phone.css": (static("phone.css"), "text/css; charset=utf-8"),
+        "/icon.png": (static("icon.png"), "image/png"),
+    }
 
 
 class Dashboard:
@@ -243,6 +286,45 @@ class Dashboard:
             "cash_flow": cash_flow(newest),
         }
 
+    def phone_url(self, path, params, wallet):
+        """Return the address a phone may ask for, or None for a request it may not make."""
+        if not (isinstance(params, dict) and isinstance(wallet, str)):
+            return None
+        if not wallet.isascii() or len(wallet) > 64 or not params.keys() <= PHONE_PATHS[path]:
+            return None
+        if not all(isinstance(value, str) and len(value) <= 2048 for value in params.values()):
+            return None
+        if params.get("site", "polymarket") not in ("polymarket", *self.sites):
+            return None
+        try:
+            return urlsplit(path + "?" + urlencode(params))
+        except UnicodeEncodeError:
+            return None
+
+    def reply(self, path, params, wallet, deadline):
+        """Answer the paired phone as Page answers the desktop. Return a status, bytes and type."""
+        kind = "application/json"
+        try:
+            if not isinstance(path, str) or path not in PHONE_PATHS:
+                return 404, b"{}", kind
+            url = self.phone_url(path, params, wallet)
+            if url is None:
+                return 400, b'{"error": "Invalid request.", "reason": "bad_request"}', kind
+            lookup = Lookup()
+            lookup.wallet = wallet
+            lookup.expires = min(time.monotonic() + DEADLINE, deadline)
+            if path in ("/api/wallet", "/api/ledger"):
+                return saved.reply(self, lookup, url)
+            status, data, *_ = lookup.run(self, url)
+            if time.monotonic() >= lookup.expires:
+                status, data = lookup.late()
+            if not isinstance(data, bytes):
+                data = json.dumps(data, allow_nan=False).encode()
+            return status, data, kind
+        except Exception:
+            message = b'{"error": "The computer could not answer this.", "reason": "failed"}'
+            return 500, message, kind
+
 
 def plain_path(path):
     """Refuse a manifest path that could not go into the page as it is."""
@@ -250,7 +332,208 @@ def plain_path(path):
         raise ValueError("the manifest must be a plain path on this server")
 
 
-class Page(Handler):
+class Lookup:
+    """One question to a dashboard: its wallet, its deadline and what a late reply says."""
+
+    deadline_error = "busy"
+    wallet = ""
+
+    def late(self):
+        return 503, {"error": self.deadline_error, "reason": "deadline"}
+
+    def run(self, app, url):
+        """Return the status and the data, or the status, the bytes and their type."""
+        path = url.path
+        if not app.workers.acquire(blocking=False):
+            return 503, {"error": "busy"}
+        result = Future()
+
+        def work():
+            try:
+                request_deadline.set(self.expires)
+                time_left()
+                status, data = self.dispatch(app, url)
+                time_left()
+                if isinstance(data, bytes):
+                    # The saved page is a download. Never render it on this origin.
+                    kind = "text/csv" if path.endswith(".csv") else "text/plain"
+                    if path == PICTURE:
+                        kind = picture_type(data)
+                    result.set_result((status, data, kind))
+                    return
+                text = (
+                    render(data, strict=True)
+                    if path == "/api/wallet"
+                    else json.dumps(data, allow_nan=False)
+                )
+                result.set_result((status, text.encode(), "application/json"))
+            except Exception as exc:
+                result.set_exception(exc)
+            finally:
+                app.running.release()
+
+        try:
+            try:
+                if url.path == "/api/mode":
+                    mode = dict(demo=app.demo, tape=app.tape is not None)
+                    if app.audits.collections is not None:
+                        mode["collect"] = True
+                    return 200, mode
+                if not app.running.acquire(
+                    timeout=min(0.05, max(0, self.expires - time.monotonic()))
+                ):
+                    return 503, {"error": "busy"}
+                try:
+                    threading.Thread(target=work, daemon=True).start()
+                except Exception:
+                    app.running.release()
+                    raise
+                status, *reply = result.result(timeout=max(0, self.expires - time.monotonic()))
+            finally:
+                # Only this request can reply. A late worker can finish privately.
+                app.workers.release()
+        except TimeoutError:
+            return self.late()
+        except InvalidRecording as exc:
+            if exc.reason == "format_version":
+                return 502, {"error": str(exc), "reason": exc.reason}
+            return 502, {"error": str(exc)}
+        except (KeyError, ValueError, TypeError, OverflowError) as exc:
+            return 400, {"error": str(exc)}
+        except (OSError, RuntimeError) as exc:
+            return 502, {"error": str(exc)}
+        return status, *reply
+
+    def dispatch(self, app, url):
+        params = {k: v[0] for k, v in parse_qs(url.query, max_num_fields=16).items()}
+        example = params.pop("demo", None) == "1"
+        if url.path == "/api/wallet":
+            root, address = app.source(self.wallet, example)
+            path = directory(root, address)
+            if any(local_files(path)):
+                return 202, COMPUTING
+            data = app.summary(address)
+            if any(local_files(path)):
+                return 202, COMPUTING
+            return 200, data
+        if url.path in ("/api/ledger", "/api/ledger.csv", "/api/claim", "/api/result.html"):
+            find = app.ledgers.rows if "/ledger" in url.path else app.ledgers.get
+            ledger = find(params.get("id"))
+            if ledger is None:
+                return 410, {
+                    "error": "These rows are no longer loaded. Inspect the wallet again.",
+                    "reason": "ledger_gone",
+                }
+            if url.path in ("/api/claim", "/api/result.html"):
+                receipt = ledger.receipt
+                if "claimed" in params:
+                    when = int(params["at"]) if params.get("at") else None
+                    claim = check(receipt, params["claimed"], when)
+                    receipt = dict(receipt, claim_check=claim)
+                    if url.path == "/api/claim":
+                        return 200, claim
+                elif url.path == "/api/claim":
+                    raise ValueError("Enter a claimed amount.")
+                document = page(receipt, ledger=ledger.id, synthetic=ledger.synthetic)
+                return 200, document.encode()
+            chosen = [params.get(name, "") for name in ("action", "q", "market", "line")]
+            if url.path.endswith(".csv"):
+                return 200, ledger.csv(*chosen)[1]
+            return 200, ledger.page(int(params.get("offset", 0)), *chosen)
+        if url.path == "/api/overview" or url.path.startswith("/api/overview/"):
+            return self.overview(app, url.path, params, example or app.demo)
+        route = url.path.removeprefix("/api/tape/")
+        if url.path.startswith("/api/tape/") and route in ROUTES:
+            source = app.sample if example or app.demo else app.tape
+            if source is None:
+                return 503, {"error": "No tape source configured"}
+            if isinstance(source, Recording):
+                result = source.get(route, params)
+            else:
+                # The handler may reach its own deadline before the client returns.
+                self.deadline_error = "The tape server did not answer in time."
+
+                def answered():
+                    self.deadline_error = "busy"
+
+                try:
+                    if isinstance(source, Client):
+                        result = source.get(route, params, on_response=answered)
+                    else:
+                        result = source.get(route, params)
+                except RemoteError as exc:
+                    self.deadline_error = "busy"
+                    if exc.status == 503:
+                        return 503, {"error": "busy"}
+                    raise
+                except TimeoutError:
+                    raise
+                except OSError:
+                    return 502, {"error": "The tape server did not answer."}
+                self.deadline_error = "busy"
+            if isinstance(result, dict) and result.get("reason") == "format_version":
+                return 502, {**result, "error": result["message"]}
+            return 200, result
+        return 404, {}
+
+    def overview(self, app, path, params, demo):
+        if params.get("site", "polymarket") != "polymarket":
+            return self.other_site(app, path, params, demo)
+        if path == PICTURE:
+            data = picture(app.client.transport, app.pictures.find(params.get("t")))
+            return (404, {}) if data is None else (200, data)
+        self.deadline_error = "Polymarket took too long to answer. Try again."
+        client = app.venue if demo else app.client
+        address = app.example if demo else self.wallet
+        try:
+            if path == "/api/overview":
+                clock = app.venue.now if demo else time.time
+                view = overview(client, address, app.pictures, clock)
+                return 200, dict(view, demo=demo)
+            if path == "/api/overview/extras":
+                return 200, extras(client, address, params.get("part"))
+            if path == "/api/overview/rows":
+                return 200, rows(client, address, params.get("kind"), params.get("cursor"))
+            return 404, {}
+        except CursorRefused:
+            return 409, {
+                "error": "Polymarket can no longer continue this list. Load the wallet again.",
+                "reason": "cursor_refused",
+            }
+        except json.JSONDecodeError, UnicodeDecodeError, PaginationError, RemoteError:
+            return 502, {"error": "Polymarket did not send usable data. Try again."}
+
+    def other_site(self, app, path, params, demo):
+        if params["site"] not in app.sites:
+            return 400, {"error": "unknown site"}
+        module, client, sample = app.sites[params["site"]]
+        self.deadline_error = f"{module.SITE} took too long to answer. Try again."
+        address = self.wallet
+        if demo:
+            client, address = sample, sample.address
+        try:
+            if path == "/api/overview":
+                return 200, dict(module.overview(client, address), demo=demo)
+            if path == "/api/overview/rows":
+                chosen = [params.get("kind"), params.get("cursor")]
+                if module is hyperliquid:
+                    chosen.append(params.get("exchange"))
+                return 200, module.rows(client, address, *chosen)
+            return 404, {}
+        except Full:
+            message = f"{module.SITE} was not asked, because this dashboard limits its own requests. Wait a few seconds and try again."
+            return 503, {"error": message, "reason": "busy"}
+        except Busy:
+            message = f"{module.SITE} is busy. Try again in a minute."
+            return 503, {"error": message, "reason": "busy"}
+        except CursorRefused:
+            return 409, {
+                "error": "This list is no longer kept. Load the wallet again.",
+                "reason": "cursor_refused",
+            }
+
+
+class Page(Lookup, Handler):
     # A desktop shell may subclass this page and name a manifest that it serves itself.
     manifest = None
 
@@ -330,22 +613,19 @@ class Page(Handler):
         url = urlsplit(self.path)
         path = url.path
         if path in PAGES:
-            body = files("polywitness.web").joinpath("static", PAGES[path]).read_bytes()
+            body = static(PAGES[path])
             if self.manifest:
                 link = f'<link rel="manifest" href="{self.manifest}">\n</head>'
                 body = body.replace(b"</head>", link.encode(), 1)
             return send(self, body, mime="text/html")
         if path == "/icon.png":
-            return send(
-                self,
-                files("polywitness.web").joinpath("static", "icon.png").read_bytes(),
-                mime="image/png",
-            )
+            return send(self, static("icon.png"), mime="image/png")
         if path == COLLECT_ROUTES[0] and app.audits.collections is not None:
             return self.collection(url, posting=False)
         self.response_lock = threading.Lock()
         self.responded = False
         self.expires = time.monotonic() + self.server.deadline
+        self.wallet = self.headers.get("X-Wallet", "")
         if path == "/api/wallet":
             try:
                 if self.local_wallet(app, url):
@@ -354,191 +634,7 @@ class Page(Handler):
                 return self.answer(400, {"error": str(exc)})
             except (OSError, RuntimeError) as exc:
                 return self.answer(502, {"error": str(exc)})
-        if not app.workers.acquire(blocking=False):
-            return self.answer(503, {"error": "busy"})
-        result = Future()
-
-        def work():
-            try:
-                request_deadline.set(self.expires)
-                time_left()
-                status, data = self.dispatch(app, url)
-                time_left()
-                if isinstance(data, bytes):
-                    # The saved page is a download. Never render it on this origin.
-                    kind = "text/csv" if path.endswith(".csv") else "text/plain"
-                    if path == PICTURE:
-                        kind = picture_type(data)
-                    result.set_result((status, data, kind))
-                    return
-                text = (
-                    render(data, strict=True)
-                    if path == "/api/wallet"
-                    else json.dumps(data, allow_nan=False)
-                )
-                result.set_result((status, text.encode(), "application/json"))
-            except Exception as exc:
-                result.set_exception(exc)
-            finally:
-                app.running.release()
-
-        try:
-            try:
-                if url.path == "/api/mode":
-                    mode = dict(demo=app.demo, tape=app.tape is not None)
-                    if app.audits.collections is not None:
-                        mode["collect"] = True
-                    return self.answer(200, mode)
-                if not app.running.acquire(timeout=min(0.05, self.server.deadline)):
-                    return self.answer(503, {"error": "busy"})
-                try:
-                    threading.Thread(target=work, daemon=True).start()
-                except Exception:
-                    app.running.release()
-                    raise
-                status, *reply = result.result(timeout=max(0, self.expires - time.monotonic()))
-            finally:
-                # Only this handler can reply. A late worker can finish privately.
-                app.workers.release()
-        except TimeoutError:
-            return self.answer(503, {"error": self.deadline_error, "reason": "deadline"})
-        except InvalidRecording as exc:
-            if exc.reason == "format_version":
-                return self.answer(502, {"error": str(exc), "reason": exc.reason})
-            return self.answer(502, {"error": str(exc)})
-        except (KeyError, ValueError, TypeError, OverflowError) as exc:
-            return self.answer(400, {"error": str(exc)})
-        except (OSError, RuntimeError) as exc:
-            return self.answer(502, {"error": str(exc)})
-        self.answer(status, *reply)
-
-    def dispatch(self, app, url):
-        params = {k: v[0] for k, v in parse_qs(url.query, max_num_fields=16).items()}
-        example = params.pop("demo", None) == "1"
-        if url.path == "/api/wallet":
-            root, address = app.source(self.headers.get("X-Wallet", ""), example)
-            path = directory(root, address)
-            if any(local_files(path)):
-                return 202, COMPUTING
-            data = app.summary(address)
-            if any(local_files(path)):
-                return 202, COMPUTING
-            return 200, data
-        if url.path in ("/api/ledger", "/api/ledger.csv", "/api/claim", "/api/result.html"):
-            find = app.ledgers.rows if "/ledger" in url.path else app.ledgers.get
-            ledger = find(params.get("id"))
-            if ledger is None:
-                return 410, {
-                    "error": "These rows are no longer loaded. Inspect the wallet again.",
-                    "reason": "ledger_gone",
-                }
-            if url.path in ("/api/claim", "/api/result.html"):
-                receipt = ledger.receipt
-                if "claimed" in params:
-                    when = int(params["at"]) if params.get("at") else None
-                    claim = check(receipt, params["claimed"], when)
-                    receipt = dict(receipt, claim_check=claim)
-                    if url.path == "/api/claim":
-                        return 200, claim
-                elif url.path == "/api/claim":
-                    raise ValueError("Enter a claimed amount.")
-                document = page(receipt, ledger=ledger.id, synthetic=ledger.synthetic)
-                return 200, document.encode()
-            chosen = [params.get(name, "") for name in ("action", "q", "market", "line")]
-            if url.path.endswith(".csv"):
-                return 200, ledger.csv(*chosen)[1]
-            return 200, ledger.page(int(params.get("offset", 0)), *chosen)
-        if url.path == "/api/overview" or url.path.startswith("/api/overview/"):
-            return self.overview(app, url.path, params, example or app.demo)
-        route = url.path.removeprefix("/api/tape/")
-        if url.path.startswith("/api/tape/") and route in ROUTES:
-            source = app.sample if example or app.demo else app.tape
-            if source is None:
-                return 503, {"error": "No tape source configured"}
-            if isinstance(source, Recording):
-                result = source.get(route, params)
-            else:
-                # The handler may reach its own deadline before the client returns.
-                self.deadline_error = "The tape server did not answer in time."
-
-                def answered():
-                    self.deadline_error = "busy"
-
-                try:
-                    if isinstance(source, Client):
-                        result = source.get(route, params, on_response=answered)
-                    else:
-                        result = source.get(route, params)
-                except RemoteError as exc:
-                    self.deadline_error = "busy"
-                    if exc.status == 503:
-                        return 503, {"error": "busy"}
-                    raise
-                except TimeoutError:
-                    raise
-                except OSError:
-                    return 502, {"error": "The tape server did not answer."}
-                self.deadline_error = "busy"
-            if isinstance(result, dict) and result.get("reason") == "format_version":
-                return 502, {**result, "error": result["message"]}
-            return 200, result
-        return 404, {}
-
-    def overview(self, app, path, params, demo):
-        if params.get("site", "polymarket") != "polymarket":
-            return self.other_site(app, path, params, demo)
-        if path == PICTURE:
-            data = picture(app.client.transport, app.pictures.find(params.get("t")))
-            return (404, {}) if data is None else (200, data)
-        self.deadline_error = "Polymarket took too long to answer. Try again."
-        client = app.venue if demo else app.client
-        address = app.example if demo else self.headers.get("X-Wallet", "")
-        try:
-            if path == "/api/overview":
-                clock = app.venue.now if demo else time.time
-                view = overview(client, address, app.pictures, clock)
-                return 200, dict(view, demo=demo)
-            if path == "/api/overview/extras":
-                return 200, extras(client, address, params.get("part"))
-            if path == "/api/overview/rows":
-                return 200, rows(client, address, params.get("kind"), params.get("cursor"))
-            return 404, {}
-        except CursorRefused:
-            return 409, {
-                "error": "Polymarket can no longer continue this list. Load the wallet again.",
-                "reason": "cursor_refused",
-            }
-        except json.JSONDecodeError, UnicodeDecodeError, PaginationError, RemoteError:
-            return 502, {"error": "Polymarket did not send usable data. Try again."}
-
-    def other_site(self, app, path, params, demo):
-        if params["site"] not in app.sites:
-            return 400, {"error": "unknown site"}
-        module, client, sample = app.sites[params["site"]]
-        self.deadline_error = f"{module.SITE} took too long to answer. Try again."
-        address = self.headers.get("X-Wallet", "")
-        if demo:
-            client, address = sample, sample.address
-        try:
-            if path == "/api/overview":
-                return 200, dict(module.overview(client, address), demo=demo)
-            if path == "/api/overview/rows":
-                chosen = [params.get("kind"), params.get("cursor")]
-                if module is hyperliquid:
-                    chosen.append(params.get("exchange"))
-                return 200, module.rows(client, address, *chosen)
-            return 404, {}
-        except Full:
-            message = f"{module.SITE} was not asked, because this dashboard limits its own requests. Wait a few seconds and try again."
-            return 503, {"error": message, "reason": "busy"}
-        except Busy:
-            message = f"{module.SITE} is busy. Try again in a minute."
-            return 503, {"error": message, "reason": "busy"}
-        except CursorRefused:
-            return 409, {
-                "error": "This list is no longer kept. Load the wallet again.",
-                "reason": "cursor_refused",
-            }
+        self.answer(*self.run(app, url))
 
 
 def serve(
@@ -552,8 +648,7 @@ def serve(
     with tempfile.TemporaryDirectory() as tmp:
         app = Dashboard(root, tmp, tape, demo, fee)
         with Server((settings["bind"], settings["port"]), app, handler=Page) as server:
-            # A cold summary requires ten calls at three tokens per second.
-            server.deadline = 8
+            server.deadline = DEADLINE
             print(
                 f"Dashboard ready on {server.server_address[0]}:{server.server_port}",
                 flush=True,

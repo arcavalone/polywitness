@@ -516,6 +516,7 @@ function utc(ms) {
 }
 
 // Collection is the only request that changes anything, and only local files.
+// desktop only
 const change = path => path.startsWith('collect/') ? {method: 'POST'} : {};
 
 async function get(path, params = {}, headers = {}, read = response => response.json()) {
@@ -541,6 +542,7 @@ async function get(path, params = {}, headers = {}, read = response => response.
   }
   return data;
 }
+// end desktop only
 
 function table(id, headers, rows, empty, {reflow = false, numericFrom = 0} = {}) {
   if (!rows.length) {
@@ -812,6 +814,7 @@ function showClaim(answer) {
   el('claimResult').replaceChildren(...parts);
 }
 
+// desktop only
 el('claim').onsubmit = async event => {
   event.preventDefault();
   if (!ledger?.key) return;
@@ -846,7 +849,9 @@ el('claim').onsubmit = async event => {
 };
 // A verdict must not stay beside an amount or time that was edited after it.
 for (const id of ['claimed', 'claimTime']) el(id).oninput = clearClaim;
+// end desktop only
 
+// desktop only
 function download(file, name) {
   const target = document.createElement('a');
   target.href = URL.createObjectURL(file);
@@ -871,6 +876,7 @@ el('save').onclick = async () => {
     source.savingPage = false;
   }
 };
+// end desktop only
 
 function showWallet(data, keepClaim) {
   const a = data.audit;
@@ -1044,6 +1050,7 @@ el('find').onsubmit = event => {
 };
 el('newer').onclick = () => turnPage(-pageRows);
 el('older').onclick = () => turnPage(pageRows);
+// desktop only
 el('export').onclick = async () => {
   if (!ledger?.key) return;
   const source = ledger;
@@ -1061,7 +1068,9 @@ el('export').onclick = async () => {
     source.saving = false;
   }
 };
+// end desktop only
 
+// desktop only
 const bookStates = {
   ok: 'Order book', dirty: 'Book needs a fresh snapshot', stale_conn: 'Feed connection lost',
   unsynced: 'Waiting for a book snapshot', pending: 'Waiting for depth to catch up',
@@ -1108,6 +1117,7 @@ function tapeError(error) {
   return 'The tape source could not be read. Try again.';
 }
 
+// end desktop only
 let sample = false;
 let active = false;
 let inspection = 0;
@@ -1117,6 +1127,7 @@ let pendingBook = 0;
 let tapeLabel = '';
 let viewTime = '';
 
+// desktop only
 function tapePlaceholder(title, detail) {
   text('tapeTitle', title);
   text('tapeDetail', detail);
@@ -1277,9 +1288,11 @@ function updateMarkets(assets) {
   return selector.value !== old;
 }
 
+// end desktop only
 let bounds = null;
 let dragging = false;
 const scrub = el('scrub');
+// desktop only
 function clearRange() {
   text('range', '');
   bounds = null;
@@ -1416,6 +1429,7 @@ async function inspect(current, demo, address, keepClaim) {
     el('emptyWallet').hidden = false;
   }
 }
+// end desktop only
 
 function beginInspection(demo) {
   if (sample || demo) el('time').value = viewTime = '';
@@ -1442,6 +1456,7 @@ function beginInspection(demo) {
   return ++inspection;
 }
 
+// desktop only
 const collectSteps = {
   new: ['Collect history', 'Reads this wallet\'s public history and saves it on this computer. A busy wallet can take several minutes and more than one run.'],
   resume: ['Resume', 'The saved history is unfinished. Resume continues from the last saved page.'],
@@ -1465,10 +1480,14 @@ const collectProblems = {
   venue: 'The venue did not answer or sent an unusable reply. Saved pages are kept.',
   files: 'The wallet files could not be read or written. Close other programs that use them and try again.'
 };
+// end desktop only
 let collectWallet = '';
+// desktop only
 let collectNext = '';
 let collectRunning = false;
+// end desktop only
 let collectTurn = 0;
+// desktop only
 let collectNote = '';
 let collectPressed = false;
 
@@ -1558,14 +1577,18 @@ async function takeCollectKey() {
   }
 }
 
+// end desktop only
 async function offerCollection(mode) {
   el('collect').hidden = sample || !mode.collect;
   text('access', mode.collect ? 'Local · Collection on' : 'Local · Read only');
   if (el('collect').hidden) return;
+// desktop only
   await takeCollectKey();
   return followCollection();
+// end desktop only
 }
 
+// desktop only
 async function changeCollection(action, params) {
   ++collectTurn;
   collectNote = '';
@@ -1660,5 +1683,6 @@ get('mode').then(mode => {
 setInterval(() => {
   if (!sample && !document.hidden) return tape();
 }, 5000);
+// end desktop only
 </script>
 </body></html>

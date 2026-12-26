@@ -1,0 +1,27 @@
+/* The phone's own screens. The colours come from the wallet page. */
+#gate { display: none; }
+body.gated > * { display: none !important; }
+body.gated > #gate {
+  display: flex !important; flex-direction: column; gap: 16px; width: 100%; max-width: 440px; margin: 0 auto; overflow-wrap: anywhere;
+  padding: max(32px, env(safe-area-inset-top)) max(20px, env(safe-area-inset-right)) max(32px, env(safe-area-inset-bottom)) max(20px, env(safe-area-inset-left));
+  font-size: 16px;
+}
+#gate h1 { font-size: 26px; }
+#gate h1:focus { outline: none; }
+#gateText, #gateNote { color: var(--muted, currentColor); }
+#gateNote { min-height: 24px; color: var(--gold, currentColor); }
+#gateMatch { padding: 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); font: 700 30px var(--mono); text-align: center; letter-spacing: 2px; }
+#gateForm { display: flex; flex-direction: column; gap: 12px; }
+#gateForm label { font-weight: 600; }
+#gateCode { flex: none; width: 100%; min-height: 52px; font-size: 22px; letter-spacing: 2px; }
+#gate button { min-height: 52px; font-size: 16px; }
+#gate button:disabled { opacity: .6; }
+#lock { justify-self: start; }
+#matches button, #walletMessage button { display: block; margin-top: 8px; min-height: 44px; }
+table .link { min-height: 44px; }
+#walletMessage { overflow-wrap: anywhere; }
+header .masthead { flex-wrap: wrap; }
+header .masthead button { min-height: 44px; }
+body:has(#backWallet) [hidden] { display: none !important; }
+#lostTouch { position: sticky; top: 0; z-index: 5; padding: 12px; background: var(--panel); color: var(--ink); margin: 0; }
+@media (max-width: 740px) { #lock { padding-inline: 8px; font-size: 13px; } }

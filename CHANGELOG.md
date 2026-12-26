@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.9.0
+
+### See it on your phone
+
+- Run `polywitness phone` to open a read-only wallet page on your private Tailscale network. Access is off by default. Choose a window of 15 minutes, 1 hour or 8 hours.
+- Pair with a code from the computer, confirm the characters shown on the phone and finish with your phone's unlock. Use your face, fingerprint or PIN for later visits.
+- Locking clears the figures. The page also clears them after 30 seconds out of sight or within about 45 seconds of losing contact with the computer.
+- Once the public Polymarket overview loads, choose **Saved audit** to see totals, markets and activity saved on the computer.
+- Install the optional dependency from the checkout with `pip install ".[connect]"`. Read the README before setup. Tailscale HTTPS certificates put the computer's full Tailscale name in public certificate logs.
+
+### Easier to start
+
+- The unsigned Windows ZIP opens the wallet overview without a separate Python installation. Use `Demo.cmd` to try it offline.
+- Run the desktop launcher from a source checkout on Windows, Linux or macOS.
+- A separate web app for phones starts with sample data and can look up public wallets directly. To install it on a phone, provide your own HTTPS host.
+
 ## 0.8.0
 
 ### Wallets on Hyperliquid and Pump.fun

@@ -124,6 +124,14 @@ The overview page has its own routes with the same workers, deadline and X-Walle
 
 A desktop shell can subclass `Page` and set `manifest` to a plain path on the same server. Both pages then get one manifest link, and the policy gains `manifest-src 'self'`. Without it, neither changes. A server refuses to start with any other value.
 
+`polywitness phone` serves the wallet page to one paired phone through a separate loopback adapter. It needs Tailscale on both devices and is off unless started. Access is read only. A paired, unlocked phone can open any audit saved on this computer in a window started without `--demo`. The connection and saved audits were tried on an iPhone. Android is untested.
+
+The adapter manages pairing, unlocking and the session. `phone_files()` builds two views from the desktop wallet and audit pages. Each script runs once. Switching views clears the outgoing page and keeps the session. The phone omits collection, downloads, claims and tape replay.
+
+`Dashboard.reply()` accepts only the routes and parameters in `PHONE_PATHS`. The computer controls demo mode. The saved wallet route reads local files only and admits one audit at a time. The phone checks a pending result every three seconds up to twenty times. Each audit or ledger reply fits within 1 MiB or returns a fixed error. The audit shows up to 500 markets ranked by absolute result. Activity is paged separately.
+
+On the phone, at most two calls run at once. When a session ends, waiting calls are dropped and late replies are ignored. After an unlock the page reads the same wallet again.
+
 The dashboard reports when the configured tape server fails to answer. An explicit HTTP 503 from the tape server or a full dashboard worker pool still gives `busy`.
 
 ## Wallet snapshots and interpretation

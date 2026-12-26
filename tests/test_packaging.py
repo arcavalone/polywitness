@@ -256,18 +256,32 @@ class Package(unittest.TestCase):
             project["urls"], dict(Homepage=repo, Repository=repo, Issues=repo + "/issues")
         )
         self.assertEqual(project["dependencies"], ["websockets>=15.0.1,<16"])
-        self.assertEqual(project["optional-dependencies"], {"dev": ["ruff==0.17.0", "build"]})
+        connect = "cryptography>=45"
+        self.assertEqual(
+            project["optional-dependencies"],
+            {"connect": [connect], "dev": ["ruff==0.17.0", "build", connect]},
+        )
         self.assertEqual(project["scripts"], {"polywitness": "polywitness.cli:main"})
         self.assertEqual(spec["build-system"]["requires"], ["setuptools>=77"])
         self.assertEqual(spec["build-system"]["build-backend"], "setuptools.build_meta")
         self.assertEqual(spec["tool"]["ruff"]["target-version"], "py314")
         self.assertIn("web/static/*", spec["tool"]["setuptools"]["package-data"]["polywitness"])
-        for name in ("index.html", "overview.html", "icon.png"):
+        for name in (
+            "index.html",
+            "overview.html",
+            "phone.js",
+            "phone.css",
+            "saved.js",
+            "icon.png",
+        ):
             self.assertTrue(files("polywitness.web").joinpath("static", name).is_file())
         for path in (ROOT / "dist").glob("*.whl"):
             with zipfile.ZipFile(path) as wheel:
                 self.assertIn("polywitness/web/static/index.html", wheel.namelist())
                 self.assertIn("polywitness/web/static/overview.html", wheel.namelist())
+                self.assertIn("polywitness/web/static/phone.js", wheel.namelist())
+                self.assertIn("polywitness/web/static/phone.css", wheel.namelist())
+                self.assertIn("polywitness/web/static/saved.js", wheel.namelist())
                 self.assertIn("polywitness/web/static/icon.png", wheel.namelist())
                 for name in wheel.namelist():
                     self.assertNotIn(LOCAL, name)

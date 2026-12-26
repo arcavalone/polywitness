@@ -14,6 +14,12 @@ Polywitness records a public Polymarket order book and reconciles public wallet 
 
 See what review found, run the same checks locally and find out how to report a vulnerability. [Changelog](https://github.com/arcavalone/polywitness/blob/main/CHANGELOG.md), [verification guide](https://github.com/arcavalone/polywitness/blob/main/docs/VERIFICATION.md), [security policy](https://github.com/arcavalone/polywitness/blob/main/SECURITY.md), [roadmap](https://github.com/arcavalone/polywitness/blob/main/docs/ROADMAP.md)
 
+## Windows desktop app
+
+Download the Windows ZIP from [GitHub Releases](https://github.com/arcavalone/polywitness/releases), extract the whole folder and open `Demo.cmd` for an offline sample or `Polywitness.exe` for public wallet lookups. The build is unsigned. Check the published checksum before running it. See the [app installation guide](https://github.com/arcavalone/polywitness/blob/main/docs/INSTALL-APPS.md).
+
+The ZIP includes Python for the desktop app. It does not include `polywitness phone`. To pair a phone, install from a source checkout with the `connect` extra as described below.
+
 ## 15-second offline demo
 
 Use Python 3.14 or newer. The Python import and the command-line program are both named `polywitness`. The package is not on PyPI, so install it from this repository.
@@ -107,6 +113,20 @@ Start the dashboard with `polywitness dash --allow-collect` and open the private
 
 The link holds a random key that changes each time the dashboard starts. Do not share it. The key stays in that browser tab, and the page removes it from the address bar. Without the key, nobody can start or stop a collection or read its progress. Another program on this computer that already knows the address can tell that it is being collected. The option does not work with `--demo`, in a container or on a non-loopback address.
 
+### See it on your phone
+
+`polywitness phone` lets your own phone open the wallet page from this computer for a limited time. The phone can look up public wallets on all three sites. Access is read only.
+
+A paired, unlocked phone can open any audit saved on this computer in a window started without `--demo`. The connection and saved audits were tried on an iPhone. Android is untested. **Saved audit** is available after the public Polymarket wallet overview loads. Choose it to read saved totals and activity. If there is no audit, collect it on the computer first.
+
+It is off unless you start it, and it ends after 15 minutes, or after the time you give with `--for 1h` or `--for 8h`. Pressing Ctrl+C ends it sooner. Both devices need Tailscale, signed in to your own network, with HTTPS certificates turned on. **Those certificates put your computer's full Tailscale name in public logs.** The page stays private, but the name does not, so rename the computer first if its name says too much. It also needs one more Python package. In the project directory, run `pip install ".[connect]"`.
+
+1. The first time, open the private address on the phone and type the code your computer shows. The phone asks for your face, fingerprint or PIN.
+2. The phone then shows 8 characters. Type them on the computer to confirm that phone.
+3. Choose **Unlock to finish** on the phone within 90 seconds. If you do not, the pairing is dropped.
+
+After that the phone needs only its own unlock. The page locks and clears every figure after 30 seconds out of sight or when you choose **Lock**. When the computer stops, the phone can read nothing new, and it clears what it shows within about 45 seconds. Nothing is stored in the phone's browser. The phone cannot collect data, download reports or replay recordings. Profile pictures stay off the phone. `polywitness phone --forget` forgets the paired phone, and `--demo` shows made-up wallets.
+
 ### Explain a result
 
 **Where the total comes from** lists each kind of recorded cash, the cash floor, the value of open shares and the marked net. Choose a line to see the saved rows behind it. Rewards, rebates and similar cash are listed apart because no total includes them, and so are rows the audit left out.
@@ -144,6 +164,7 @@ Use `polywitness --config path.toml` before a subcommand to choose settings. See
 | `polywitness wallet ledger ADDRESS --out FILE [--action ACTION] [--search TEXT] [--market CONDITION_ID]` | Write the saved activity to a CSV file, newest first. Every row carries a ledger ID and whether the history is complete. The address is not written as a column. |
 | `polywitness mcp [--tape-url URL \| --recording DIR]` | Start the stdio tool server. |
 | `polywitness dash [--demo \| --tape-url URL \| --recording DIR] [--allow-collect]` | Serve the local dashboard. `--allow-collect` lets the page collect wallets. Use **Load demo** to explore synthetic data. |
+| `polywitness phone [--for 15m\|1h\|8h] [--demo] [--forget]` | Show the wallet page on your own paired phone for a limited time. View only. Needs Tailscale on both devices. |
 
 All wallet commands also accept `--demo` in place of the address. Both HTTP servers accept `--bind` and `--port`. For a live local setup run `polywitness tape run` and `polywitness dash --tape-url http://127.0.0.1:8711` in separate terminals. The optional Compose stack publishes both services on loopback.
 

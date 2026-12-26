@@ -17,6 +17,7 @@ from tests.index_cli_mutants import CASES as CLI_CASES
 from tests.index_live_mutants import CASES as LIVE_CASES
 from tests.index_mutants import CASES as INDEX_CASES
 from tests.overview_mutants import CASES as OVERVIEW_CASES
+from tests.phone_mutants import CASES as PHONE_CASES
 from tests.repair_mutants import CASES as REPAIR_CASES
 from tests.replay_mutants import CASES as REPLAY_CASES
 from tests.result_mutants import CASES as RESULT_CASES
@@ -34,13 +35,14 @@ CASES = [
     *COLLECT_CASES,
     *FOLLOW_CASES,
     *OVERVIEW_CASES,
+    *PHONE_CASES,
     *SITE_CASES,
 ]
 
 
 def run(case):
     label, module, target, before, after, test = case
-    if module == "tests.test_packaging" and target.endswith((".md", ".html", ".in")):
+    if module == "tests.test_packaging" and target.endswith((".md", ".html", ".in", ".js")):
         package = importlib.import_module(module)
         source = package.content(target)
         if source.count(before) != 1:
@@ -648,7 +650,7 @@ CASES.extend(
         (
             "proxy allowlist",
             "polywitness.web.server",
-            "Page.dispatch",
+            "Lookup.dispatch",
             "and route in ROUTES",
             "and True",
             "test_web.LocalPage.test_routes",
@@ -907,7 +909,7 @@ CASES.append(
     (
         "unbudgeted dashboard work",
         "polywitness.web.server",
-        "Page.do_GET",
+        "Lookup.run",
         "request_deadline.set(self.expires)",
         "pass",
         "test_web.LocalPage.test_summary_deadline",
@@ -1078,7 +1080,7 @@ CASES.extend(
         (
             "worker holds expired permit",
             "polywitness.web.server",
-            "Page.do_GET",
+            "Lookup.run",
             "app.workers.release()",
             "result.add_done_callback(lambda _: app.workers.release())",
             "test_web.LocalPage.test_late_worker_cannot_reply",
@@ -1086,7 +1088,7 @@ CASES.extend(
         (
             "omit the dashboard wait timeout",
             "polywitness.web.server",
-            "Page.do_GET",
+            "Lookup.run",
             "result.result(timeout=max(0, self.expires - time.monotonic()))",
             "result.result()",
             "test_web.LocalPage.test_late_worker_cannot_reply",
@@ -1094,7 +1096,7 @@ CASES.extend(
         (
             "pass a negative dashboard wait timeout",
             "polywitness.web.server",
-            "Page.do_GET",
+            "Lookup.run",
             "result.result(timeout=max(0, self.expires - time.monotonic()))",
             "result.result(timeout=-1)",
             "test_web.LocalPage.test_late_worker_cannot_reply",
@@ -1102,15 +1104,15 @@ CASES.extend(
         (
             "let the dashboard wait exceed its deadline",
             "polywitness.web.server",
-            "Page.do_GET",
+            "Lookup.run",
             "result.result(timeout=max(0, self.expires - time.monotonic()))",
-            "result.result(timeout=self.server.deadline + 1)",
+            "result.result(timeout=self.expires - time.monotonic() + 1)",
             "test_web.LocalPage.test_late_worker_cannot_reply",
         ),
         (
             "use a fixed dashboard worker wait",
             "polywitness.web.server",
-            "Page.do_GET",
+            "Lookup.run",
             "result.result(timeout=max(0, self.expires - time.monotonic()))",
             "result.result(timeout=1.5)",
             "test_web.LocalPage.test_late_worker_cannot_reply",
@@ -4343,8 +4345,8 @@ CASES.extend(
             "fail to coalesce an active wallet",
             "polywitness.web.server",
             "WalletAudits.start",
-            "if path in self.active or len(self.active) >= 2",
-            "if len(self.active) >= 2",
+            "if path in self.active or len(self.active) >= limit",
+            "if len(self.active) >= limit",
             "test_web.LocalPage.test_slow_audit",
         ),
         (
@@ -4398,7 +4400,7 @@ CASES.extend(
         (
             "lose a wallet created during a summary",
             "polywitness.web.server",
-            "Page.dispatch",
+            "Lookup.dispatch",
             "data = app.summary(address)\n            if any(local_files(path)):",
             "data = app.summary(address)\n            if False:",
             "test_web.LocalPage.test_wallet_appears_during_summary",
@@ -4412,8 +4414,8 @@ CASES.extend(
             "allow unbounded wallet workers",
             "polywitness.web.server",
             "WalletAudits.start",
-            "len(self.active) >= 2",
-            "len(self.active) >= 3",
+            "len(self.active) >= limit",
+            "len(self.active) >= limit + 1",
             "test_web.LocalPage.test_audit_admission",
         ),
         (
@@ -6103,7 +6105,7 @@ CASES.extend(
         (
             "display only a code for a rejected catalogue",
             "polywitness.web.server",
-            "Page.do_GET",
+            "Lookup.run",
             '{"error": str(exc), "reason": exc.reason}',
             '{"error": exc.reason}',
             "tape.test_format.Format.test_dashboard",
@@ -6111,7 +6113,7 @@ CASES.extend(
         (
             "hide the dashboard lookup error",
             "polywitness.web.server",
-            "Page.dispatch",
+            "Lookup.dispatch",
             'return 502, {**result, "error": result["message"]}',
             "return 200, result",
             "tape.test_format.Format.test_dashboard",
@@ -6372,7 +6374,7 @@ CASES.extend(
         (
             "show floating point noise in a dashboard summary",
             "polywitness.web.server",
-            "Page.do_GET",
+            "Lookup.run",
             "render(data, strict=True)",
             "json.dumps(data)",
             "test_web.LocalPage.test_wallet_output_precision",
@@ -6406,7 +6408,7 @@ CASES.extend(
         (
             "hide the tape client timeout",
             "polywitness.web.server",
-            "Page.do_GET",
+            "Lookup.late",
             '503, {"error": self.deadline_error',
             '503, {"error": "busy"',
             "test_web.LocalPage.test_tape_server_errors",
@@ -6422,7 +6424,7 @@ CASES.extend(
         (
             "misreport tape admission refusal",
             "polywitness.web.server",
-            "Page.dispatch",
+            "Lookup.dispatch",
             "if exc.status == 503:",
             "if False:",
             "test_web.LocalPage.test_tape_server_errors",
@@ -6430,7 +6432,7 @@ CASES.extend(
         (
             "hide a refused tape connection",
             "polywitness.web.server",
-            "Page.dispatch",
+            "Lookup.dispatch",
             'return 502, {"error": "The tape server did not answer."}',
             "raise",
             "test_web.LocalPage.test_tape_server_errors",
@@ -6469,7 +6471,7 @@ CASES.extend(
         (
             "leave the tape server marked silent after its response arrives",
             "polywitness.web.server",
-            "Page.dispatch",
+            "Lookup.dispatch",
             "on_response=answered",
             "on_response=None",
             "test_web.LocalPage.test_dashboard_deadline_while_decoding_tape_answer",
@@ -6477,7 +6479,7 @@ CASES.extend(
         (
             "leave a remote tape error marked as silence",
             "polywitness.web.server",
-            "Page.dispatch",
+            "Lookup.dispatch",
             'except RemoteError as exc:\n                    self.deadline_error = "busy"',
             "except RemoteError as exc:\n                    pass",
             "test_web.LocalPage.test_dashboard_deadline_after_remote_source_error",
@@ -6498,7 +6500,7 @@ CASES.extend(
         (
             "accept nonfinite dashboard wallet summaries",
             "polywitness.web.server",
-            "Page.do_GET",
+            "Lookup.run",
             "render(data, strict=True)",
             "render(data)",
             "test_web.LocalPage.test_wallet_summary_refuses_nonfinite_numbers",
@@ -7375,7 +7377,7 @@ CASES.extend(
         (
             "ledger page forgets the filter",
             "polywitness.web.server",
-            "Page.dispatch",
+            "Lookup.dispatch",
             'ledger.page(int(params.get("offset", 0)), *chosen)',
             'ledger.page(int(params.get("offset", 0)))',
             "test_web.LocalPage.test_ledger_pages",
@@ -7383,7 +7385,7 @@ CASES.extend(
         (
             "ledger export ignores the filter",
             "polywitness.web.server",
-            "Page.dispatch",
+            "Lookup.dispatch",
             "ledger.csv(*chosen)[1]",
             "ledger.csv()[1]",
             "test_web.LocalPage.test_ledger_pages",
@@ -7391,7 +7393,7 @@ CASES.extend(
         (
             "ledger export claims to be JSON",
             "polywitness.web.server",
-            "Page.do_GET",
+            "Lookup.run",
             '"text/csv" if path.endswith(".csv")',
             '"application/json" if path.endswith(".csv")',
             "test_web.LocalPage.test_ledger_pages",
@@ -7623,7 +7625,7 @@ CASES.extend(
         (
             "ledger page rounds amounts",
             "polywitness.web.server",
-            "Page.do_GET",
+            "Lookup.run",
             'path == "/api/wallet"\n',
             'path in ("/api/wallet", "/api/ledger")\n',
             "test_web.LocalPage.test_ledger_pages",

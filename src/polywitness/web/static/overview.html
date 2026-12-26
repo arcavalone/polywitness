@@ -447,12 +447,15 @@ const sites = {
 
 let site = 'polymarket';
 let wallet = '';
+// On a paired phone, phone.js runs before this and asks through its own session.
+const phone = window.phone;
+const ask = phone ? phone.ask : (path, query, headers) => fetch('/api/' + path + '?' + query, {headers, cache: 'no-store'});
 async function get(path, params = {}) {
   const query = new URLSearchParams({site, ...params});
   const headers = wallet ? {'X-Wallet': wallet} : {};
   let response, data;
   try {
-    response = await fetch('/api/' + path + '?' + query, {headers, cache: 'no-store'});
+    response = await ask(path, query, headers);
   } catch {
     throw new Error('The dashboard server could not be reached.');
   }
@@ -489,7 +492,7 @@ function showProfile(data, current) {
   text('markets', 'Markets traded ' + show(stats?.markets, count));
   text('count', 'Trades ' + show(stats?.trades, count));
   text('views', 'Views ' + show(stats?.views, count));
-  if (!profile?.picture) return;
+  if (!profile?.picture || phone) return;
   const image = document.createElement('img');
   image.alt = '';
   image.onload = () => { if (current === turn) el('avatar').replaceChildren(image); };
@@ -1226,6 +1229,7 @@ async function load(address) {
   see('overview');
   el('board').hidden = el('parts').hidden = false;
   showState(data);
+  if (phone) el('audit').hidden = site !== 'polymarket';
   ready = true;
   await openList();
   if (current === turn) return loadExtras();
@@ -1237,6 +1241,7 @@ el('search').onsubmit = event => {
 };
 // The audit page reads the address once and removes it.
 el('audit').onclick = () => {
+  if (phone) return phone.saved(sample ? '' : wallet);
   try {
     sessionStorage.setItem('inspect', wallet);
   } catch {
@@ -1276,10 +1281,60 @@ el('site').onchange = () => {
   if (sample) return load('');
 };
 
-const last = remembered();
+// A lock on the phone leaves no figure of any site in the page. An unlock reads the wallet again.
+let left = '';
+function wipe() {
+  ++turn;
+  el('audit').hidden = true;
+  left = el('address').value;
+  el('address').value = '';
+  clear();
+  spots = [];
+  at = 0;
+  for (const id of ['avatar', 'tier', 'bio', 'joined', 'markets', 'count', 'views', 'pnlRank', 'pnlRankNote', 'volumeRank', 'volumeRankNote',
+    'read', 'high', 'middle', 'low', 'from', 'to', 'chartNote', 'fees', 'feesNote', 'feesOpen', 'rebates', 'maker', 'taker', 'rebatesNote',
+    'redeems', 'redeemsNote', 'ready', 'rewards', 'rewardsCount', 'rewardsNote', 'spent', 'spentNote', 'exchangeNote', 'status']) text(id, '');
+  for (const id of ['area', 'line']) el(id).setAttribute('points', '');
+  for (const id of ['gains', 'losses', 'zeros', 'mark', 'dot']) el(id).setAttribute('d', '');
+  for (const id of ['gains', 'losses', 'zeros']) el(id).removeAttribute('stroke-width');
+  el('exchange').replaceChildren();
+  for (const name of ['aria-valuemax', 'aria-valuenow', 'aria-valuetext']) el('chart').removeAttribute(name);
+  el('pnl').className = 'value';
+  showSite();
+  el('rows').setAttribute('aria-label', kinds[kind][0]);
+}
+let modeSettled = false;
+async function restore() {
+  if (!modeSettled && !wallet) return;
+  modeSettled = true;
+  showSite();
+  const current = turn;
+  let mode;
+  try {
+    mode = await get('mode');
+  } catch (error) {
+    if (current === turn) text('status', error.message);
+    return;
+  }
+  if (current !== turn) return;
+  if (sample !== mode.demo) {
+    wallet = left = '';
+    for (const key of Object.keys(addresses)) delete addresses[key];
+    sample = mode.demo;
+    el('search').hidden = sample;
+    el('sample').hidden = !sample;
+  }
+  el('address').value = left;
+  left = '';
+  if (sample || wallet) return load(wallet);
+}
+phone?.attach({wipe, restore});
+
+const last = phone ? null : remembered();
 el('remember').checked = Boolean(last);
 showSite();
 get('mode').then(mode => {
+  modeSettled = true;
   if (mode.demo) {
     // The demo uses nothing that was kept, and leaves it alone.
     el('remember').checked = false;
@@ -1291,6 +1346,9 @@ get('mode').then(mode => {
   el('address').value = last.address;
   showSite();
   return load(last.address);
-}).catch(error => { if (!turn) text('status', error.message); });
+}).catch(error => {
+  modeSettled = true;
+  if (!turn) text('status', error.message);
+});
 </script>
 </body></html>

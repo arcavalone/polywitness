@@ -9,6 +9,8 @@ from .config import INDEX_MODES, INDEX_WARNING, load
 from .paths import home, replay_cache
 from .wallet.comparison import MAX_CLOCK
 
+WINDOWS = {"15m": 15, "1h": 60, "8h": 480}
+
 
 def main(argv=None):
     parser = argparse.ArgumentParser(prog="polywitness")
@@ -110,6 +112,20 @@ def main(argv=None):
     options.add_argument("--demo", action="store_true")
     options.add_argument("--tape-url")
     options.add_argument("--recording", type=Path)
+    phone = commands.add_parser(
+        "phone",
+        help="Show the wallet page on your own paired phone for a limited time. It needs "
+        "Tailscale on both devices and only reads.",
+    )
+    phone.add_argument(
+        "--for",
+        dest="window",
+        choices=WINDOWS,
+        default="15m",
+        help="How long the phone may connect. The default is 15m.",
+    )
+    phone.add_argument("--demo", action="store_true", help="Show made-up wallets only.")
+    phone.add_argument("--forget", action="store_true", help="Forget the paired phone.")
     args = parser.parse_args(argv)
     try:
         return dispatch(args)
@@ -168,6 +184,16 @@ def dispatch(args):
         return 0 if result["status"] == "complete" else 2
     if args.command == "wallet":
         return wallet_command(args, cfg["wallet"])
+
+    if args.command == "phone":
+        try:
+            from .connect import command
+        except ModuleNotFoundError as exc:
+            if exc.name != "polywitness.connect":
+                raise
+            raise RuntimeError("this copy of Polywitness has no phone connection") from None
+
+        return command.main(home(), cfg, WINDOWS[args.window], args.forget, args.demo)
 
     from .tape.client import source
 

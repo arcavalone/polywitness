@@ -48,6 +48,9 @@ SOURCE = {
     "verb": r"""(?i)['"](put|delete|patch|post|head|options|trace|connect)['"]""",
 }
 
+# The phone page sends everything through this one line.
+PHONE_FETCH = "return fetch(path, {method: 'POST', ...options});"
+
 
 def git(*args, data=None):
     return subprocess.check_output(["git", *args], cwd=ROOT, input=data, creationflags=FLAGS)
@@ -91,7 +94,12 @@ def violations(name, raw, extra=()):
     if name.startswith("src/") or "/polywitness/" in "/" + name:
         for label, pattern in SOURCE.items():
             if label == "verb":
-                for line in text.splitlines():
+                lines = text.splitlines()
+                if name.endswith("polywitness/web/static/phone.js"):
+                    sent = [i for i, line in enumerate(lines) if line.strip() == PHONE_FETCH]
+                    if sent:
+                        del lines[sent[0]]
+                for line in lines:
                     if re.search(pattern, line) and not (
                         re.search(r"""['"]POST['"]""", line)
                         and ("url in POSTS" in line or "startsWith('collect/')" in line)
@@ -195,6 +203,16 @@ class Hygiene(unittest.TestCase):
             "'PUT'",
         ]:
             self.assertTrue(list(violations("src/a.py", value.encode())), value)
+        script = "src/polywitness/web/static/phone.js"
+        for name in (script, "polywitness/web/static/phone.js"):
+            self.assertFalse(list(violations(name, PHONE_FETCH.encode())))
+        for name, line in (
+            (script, PHONE_FETCH + "\n" + PHONE_FETCH),
+            (script, PHONE_FETCH.replace("POST", "PUT")),
+            (script, PHONE_FETCH.replace("path", "'other'")),
+            ("src/polywitness/web/static/other.js", PHONE_FETCH),
+        ):
+            self.assertIn("verb", list(violations(name, line.encode())), line)
         terms = ("https" + "://app.hyperliquid.xyz/terms").encode()
         self.assertFalse(list(violations("README.md", terms)))
         for name in ("src/a.py", "src/a.html", "tests/a.py"):
