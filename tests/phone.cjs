@@ -217,6 +217,126 @@ function empty(h, message) {
 }
 
 const tests = {
+  async pairedTools() {
+    const h = await boot({demo: false});
+    let state = 'idle', starts = 0;
+    h.reply = ({path, params}) => {
+      if (path === '/api/mode') return Response.json({demo: false, paired: {recording: true, collection: true}});
+      if (!path?.startsWith('/api/paired/')) return null;
+      if (path.endsWith('/recording')) return Response.json({first: 1, last: 1000, assets: {'1': 'Rain'}});
+      if (path.endsWith('/book')) return Response.json({state: 'ok', bids: [[0.3, 42]], asks: []});
+      if (path.endsWith('/start')) {
+        assert.equal(params.confirmation, 'one');
+        ++starts;
+        state = 'running';
+      }
+      if (path.endsWith('/stop')) state = 'stopped';
+      return Response.json({address: typed, state, rows: 12, requests: 2, expected: 'new', confirmation: 'one'});
+    };
+    assert.equal(h.el('pairedTools').hidden, true);
+    await h.tap('gateGo');
+    assert.equal(h.read('pairedAddress'), typed);
+    await h.tap('pairedOpen');
+    assert.match(h.read('pairedBook'), /42/);
+    const time = h.el('pairedTime'), before = h.calls().length;
+    time.value = '10';
+    time.oninput();
+    assert.equal(h.calls().length, before);
+    time.onchange();
+    await h.settle();
+    assert.equal(h.calls().at(-1).params.t, '10');
+    await h.tap('pairedLatest');
+    h.el('pairedExact').value = '1001';
+    const calls = h.calls().length;
+    await h.tap('pairedSeek');
+    assert.equal(h.calls().length, calls);
+    assert.match(h.read('pairedBook'), /whole number/);
+    h.el('pairedExact').value = '47';
+    await h.tap('pairedSeek');
+    assert.equal(h.calls().at(-1).params.t, '47');
+    await h.tap('pairedStart');
+    await h.tap('pairedCancel');
+    assert.equal(starts, 0);
+    await h.tap('pairedStart');
+    await h.tap('pairedConfirm');
+    assert.equal(starts, 1);
+    await h.tap('lock');
+    assert.equal(h.read('pairedTools'), '');
+    await h.tap('gateGo');
+    await h.tap('pairedStop');
+    assert.match(h.read('pairedProgress'), /Stopped/);
+    assert.equal(starts, 1);
+    assert.deepEqual(h.stored, []);
+  },
+  async pairedRecovery() {
+    const h = await boot({demo: false});
+    let starts = 0, stops = 0;
+    let job = {state: 'idle', expected: 'new', confirmation: 'one'};
+    h.reply = ({path}) => {
+      if (path === '/api/mode') return Response.json({demo: false, paired: {collection: true}});
+      if (!path?.startsWith('/api/paired/')) return null;
+      if (path.endsWith('/start')) {
+        ++starts;
+        job = {state: 'running'};
+        throw Error('Lost start reply');
+      }
+      if (path.endsWith('/stop')) {
+        ++stops;
+        job = {state: 'stopped'};
+      }
+      return Response.json({address: typed, rows: 12, requests: 2, ...job});
+    };
+    await h.tap('gateGo');
+    await h.tap('pairedStart');
+    await h.tap('pairedConfirm');
+    assert.match(h.read('pairedProgress'), /status unknown/);
+    assert.equal(h.el('pairedStart'), undefined);
+    await h.tap('pairedStop');
+    assert.equal(stops, 1);
+    assert.match(h.read('pairedProgress'), /Stopped/);
+    await h.tap('lock');
+    job = {state: 'paused', limited: true};
+    await h.tap('gateGo');
+    assert.match(h.read('pairedProgress'), /limit reached/);
+    await h.tap('lock');
+    job = {state: 'paused', computer_only: true};
+    await h.tap('gateGo');
+    assert.match(h.read('pairedProgress'), /Finish on the computer/);
+    await h.tap('lock');
+    job = {state: 'incomplete', snapshot_kept: true};
+    await h.tap('gateGo');
+    assert.match(h.read('pairedProgress'), /Earlier rows kept · 12 rows read/);
+    assert.equal(starts, 1);
+  },
+  async pairedLate() {
+    for (const next of ['lock', 'audit']) {
+      const h = await boot({demo: false});
+      let state = 'running';
+      h.reply = ({path}) => {
+        if (path === '/api/mode') return Response.json({demo: false, paired: {collection: true}});
+        if (path === '/api/paired/status') return Response.json({address: typed, state, rows: 9, requests: 3});
+        return null;
+      };
+      h.hold = ({data}) => data.path === '/api/paired/status';
+      await h.tap('gateGo');
+      assert.equal(h.held.length, 1);
+      const previous = h.el('pairedTools');
+      if (next === 'lock') await h.tap('lock');
+      else {
+        h.page.phone.saved(typed);
+        await h.settle();
+      }
+      assert.equal(previous.textContent, '');
+      state = 'stopped';
+      const held = h.held.splice(0);
+      h.hold = null;
+      await h.tap(next === 'lock' ? 'gateGo' : 'backWallet');
+      for (const release of held) release();
+      await h.settle();
+      assert.match(h.read('pairedProgress'), /Stopped/);
+      assert.equal(h.el('pairedStop'), undefined);
+    }
+  },
   async pairing() {
     const h = await boot({paired: false});
     assert.equal(h.screen(), 'code');

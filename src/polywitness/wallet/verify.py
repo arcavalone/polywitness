@@ -92,7 +92,7 @@ def read_snapshot(root):
                 value = read(root, name, expected(), signatures[name])
                 if not isinstance(value, expected):
                     raise ValueError("invalid snapshot")
-                snapshots[name] = value
+                snapshots[name] = expected() if "earlier_whole" in meta[name] else value
             except FILE_ERRORS:
                 snapshots[name] = expected()
                 unreadable.add(name)
@@ -177,6 +177,11 @@ def verified_snapshot(
         for key in ("end", "excluded", "repeated", "zero_clock"):
             if key in progress:
                 coverage[endpoint][key] = progress[key]
+        if "earlier_whole" in progress:
+            coverage[endpoint].update(count=0, pages=0)
+            incomplete.append(
+                dict(reason="earlier_snapshot", endpoint=endpoint, count=progress["count"])
+            )
         if endpoint in ("positions", "markets") and not complete:
             mark_incomplete = True
         if endpoint == "markets" and progress.get("estimated"):

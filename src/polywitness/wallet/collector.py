@@ -5,10 +5,12 @@ import json
 import math
 import re
 import shutil
+import stat
 import tempfile
 import time
 from collections import Counter
-from contextlib import suppress
+from contextlib import contextmanager, suppress
+from contextvars import ContextVar
 from itertools import groupby
 from pathlib import Path
 from uuid import uuid4
@@ -23,7 +25,7 @@ from .client import (
     PaginationError,
 )
 from .combos import FeedIndex, activity_link, token_id, token_link, transaction
-from .lock import exclusive
+from .lock import check_replaceable, exclusive
 from .normalize import combo_condition, normalize, normalize_address
 
 HISTORIES = ("activity", "trades")
@@ -44,6 +46,14 @@ PAGED = ENDPOINTS + COMBO_ENDPOINTS
 FILES = (*PAGED, "events", "markets")
 FILE_ERRORS = (OSError, ValueError, RecursionError)
 MEASUREMENTS = ("count", "bytes", "sha256")
+space_check = ContextVar("wallet_space_check", default=None)
+raw_checkpoint = ContextVar("raw_checkpoint", default=None)
+
+
+def copy_checked(source, target):
+    if check := space_check.get():
+        check(target.parent, source.stat().st_size)
+    shutil.copyfile(source, target)
 
 
 def identity(row):
@@ -67,7 +77,32 @@ def directory(home, address):
     return Path(home) / "wallets" / normalize_address(address)
 
 
+class StrayBackup(OSError):
+    """A plain file occupies the retry directory name."""
+
+
+def retry_backup(root):
+    if root == raw_checkpoint.get():
+        return None
+    backup = root / ".retry-previous"
+    try:
+        info = backup.lstat()
+    except FileNotFoundError:
+        return None
+    if stat.S_ISREG(info.st_mode):
+        raise StrayBackup("Invalid retry backup")
+    if not stat.S_ISDIR(info.st_mode) or backup.is_junction():
+        raise OSError("Invalid retry backup")
+    return backup
+
+
 def file_for(root, name):
+    # During publication the previous set remains authoritative, including
+    # after a process exit. Readers also compare the receipt across their read.
+    if name == "meta" or name in SNAPSHOTS:
+        backup = retry_backup(root)
+        if backup is not None:
+            root = backup
     return root / (
         name + (".jsonl" if name in HISTORIES or name.endswith(".pending") else ".json")
     )
@@ -126,12 +161,23 @@ def save(root, name, data):
         return json.dumps(item, sort_keys=True, allow_nan=False) + "\n"
 
     content = "".join(map(line, data)) if path.suffix == ".jsonl" else line(data)
-    atomic(path, content)
+    if check := space_check.get():
+        check(path.parent, len(content.encode()))
+    if root.name.startswith(".pw-retry-") or (
+        root.name == "old" and root.parent.name.startswith(".pw-retry-")
+    ):
+        atomic(path, content, prefix=".stage-write-")
+    else:
+        atomic(path, content)
     if name in SNAPSHOTS:
         return dict(count=len(data), **signature(content.encode()))
 
 
 def valid_progress(progress, name=None):
+    if "earlier_whole" in progress and (
+        type(progress["earlier_whole"]) is not bool or progress.get("complete")
+    ):
+        return False
     if not {"pages", "count"} <= progress.keys() or type(progress.get("complete")) is not bool:
         return False
     for key in (
@@ -235,12 +281,13 @@ def unchanged(root, name, progress):
         return False
 
 
-def publish(root, meta):
+def publish(root, meta, histories=None):
     # Reopen after both comparisons and all dependent writes. Never
     # replace the measurements with those of a file edited in the meantime.
     for name in FILES:
         progress = meta[name]
-        if progress["complete"] and not unchanged(root, name, progress):
+        source = histories if histories is not None and name in HISTORIES else root
+        if progress["complete"] and not unchanged(source, name, progress):
             if name in HISTORIES:
                 meta[name] = shifted_history()
             else:
@@ -556,13 +603,15 @@ def finish_history(path, baseline, progress, compared):
         with tempfile.TemporaryDirectory(dir=baseline.parent) as folder:
             checked = Path(folder) / path.name
             try:
-                shutil.copyfile(path, checked)
+                copy_checked(path, checked)
             except FileNotFoundError as exc:
                 raise HistoryShifted from exc
             with checked.open("rb") as stream:
                 digest = hashlib.file_digest(stream, "sha256").hexdigest()
             if digest != compared["sha256"]:
                 raise HistoryShifted
+            if baseline.exists():
+                check_replaceable([baseline])
             checked.replace(baseline)
         path.unlink(missing_ok=True)
     for key in (
@@ -715,8 +764,19 @@ def preserve(root, archive, *, move=False):
 
 def recover(root, address, client, page_size, max_pages):
     """Build independently under the original wallet lock. Keep the old bytes."""
+    check_replaceable(local_files(root))
     archive = root / "recovery"
     work = archive / "draft"
+    try:
+        backup = retry_backup(work)
+        damaged = backup is not None and retry_plan(backup) is None
+    except StrayBackup:
+        damaged = True
+    if damaged:
+        work.rename(archive / uuid4().hex)
+    elif backup is not None:
+        restore_retry(work)
+    reclaim_stages(work)
     progress = checkpoint_data(work)
     if progress is None:
         preserve(work, archive, move=True)
@@ -726,6 +786,7 @@ def recover(root, address, client, page_size, max_pages):
         return dict(meta, generation=None, reason="recovery_pending")
 
     evidence = preserve(root, archive)
+    check_replaceable(local_files(root))
     # Withdraw the old receipt before the first replacement. If interrupted,
     # readers cannot certify a mix. The next collect can start a fresh draft.
     save(root, "meta", dict(complete=False, reason="recovery_pending"))
@@ -752,11 +813,252 @@ def recover(root, address, client, page_size, max_pages):
     return meta
 
 
-def collect(home, address, client, page_size=1000, max_pages=1000):
+class ComputerOnly(Exception):
+    """A phone cannot repair or refresh a wallet."""
+
+
+def retry_hash(path):
+    try:
+        info = path.lstat()
+    except FileNotFoundError:
+        return None
+    if not stat.S_ISREG(info.st_mode):
+        raise OSError("Unexpected retry file")
+    with path.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+def retry_plan(backup):
+    names = [name + ".json" for name in (*SNAPSHOTS, "meta")]
+    if any(
+        p.name not in (*names, "plan.json") or p.is_symlink() or not p.is_file()
+        for p in backup.iterdir()
+    ):
+        return None
+    try:
+        plan = read(backup, "plan")
+    except ValueError, RecursionError, FileNotFoundError:
+        return None
+    if not isinstance(plan, dict) or set(plan) != set(names):
+        return None
+    for name in names:
+        old = retry_hash(backup / name)
+        pair = plan[name]
+        if (
+            not isinstance(pair, list)
+            or len(pair) != 2
+            or pair[0] != old
+            or not isinstance(pair[1], str)
+            or not re.fullmatch("[0-9a-f]{64}", pair[1])
+            or (name == "meta.json" and not old)
+        ):
+            return None
+    return plan
+
+
+def restore_retry(root):
+    """Restore under the writer lock without overwriting unrelated evidence."""
+    try:
+        backup = retry_backup(root)
+    except StrayBackup:
+        evidence = root / "recovery" / uuid4().hex
+        evidence.mkdir(parents=True)
+        (root / ".retry-previous").rename(evidence / "previous")
+        return
+    if backup is None:
+        return
+    plan = retry_plan(backup)
+    changed = [
+        name for name, pair in (plan or {}).items() if retry_hash(root / name) not in pair
+    ]
+    if not plan or changed:
+        with raw_checkpoint.set(root):
+            newer = "meta.json" in changed and checkpoint_data(root)
+        if plan and not newer:
+            check_snapshot_targets(root)
+        evidence = root / "recovery" / uuid4().hex
+        evidence.mkdir(parents=True)
+        if not plan or newer:
+            backup.rename(evidence / "previous")
+            return
+        for name in changed:
+            source = root / name
+            if source.exists():
+                copy_checked(source, evidence / name)
+                if retry_hash(source) != retry_hash(evidence / name):
+                    raise OSError("Cannot verify saved recovery evidence")
+    names = list(plan)
+    with retry_stage(root) as tmp:
+        for name in names:
+            old = backup / name
+            if plan[name][0] is not None:
+                copy = Path(tmp) / name
+                copy_checked(old, copy)
+                copy.replace(root / name)
+            else:
+                (root / name).unlink(missing_ok=True)
+        backup.rename(tmp / "old")
+
+
+def earlier(progress, reason):
+    whole = progress.get("earlier_whole", progress["complete"])
+    return dict(progress, complete=False, earlier_whole=whole, reason=reason)
+
+
+def select_sections(work, old, prior, result):
+    """Choose whole files, never a mixture of rows from separate walks."""
+    kept = set()
+    for name in (*SNAPSHOT_ORDER, "events"):
+        current, previous = result[name], prior[name]
+        if current["complete"] or (name == "events" and "missing" in current):
+            continue
+        reason = current.get("reason", "partial_walk")
+        if reason == "generation_changed":
+            raise OSError("Staged snapshot changed")
+        path = file_for(work, name)
+        whole = previous.get("earlier_whole", previous["complete"])
+        if whole or previous["count"] > current["count"]:
+            copy_checked(file_for(old, name), path)
+            result[name] = earlier(previous, reason)
+            kept.add(name)
+        elif not path.exists():
+            current.update(save(work, name, {} if name in RECORDS else []))
+    if kept.intersection(("positions", "closed_positions")):
+        prices = read(work, "markets", {})
+        previous = read(old, "markets", {})
+        extra = {
+            row.get("condition_id")
+            for section in kept.intersection(("positions", "closed_positions"))
+            for row in read(old, section)
+        } & previous.keys() - prices.keys()
+        if extra:
+            prices.update({cid: previous[cid] for cid in extra})
+            market = result["markets"]
+            count = market["count"]
+            market.update(save(work, "markets", prices))
+            market.update(
+                complete=False, count=count, estimated=sorted(extra.union(market["estimated"]))
+            )
+    if kept:
+        result["reason"] = "snapshot_kept"
+
+
+@contextmanager
+def retry_stage(root):
+    work = Path(tempfile.mkdtemp(dir=root, prefix=".pw-retry-"))
+    marker = work / ".stage-owner"
+    created = False
+    try:
+        with marker.open("xb") as stream:
+            created = True
+            stream.write(("polywitness-retry-v1/" + work.name).encode())
+    except OSError:
+        with suppress(OSError):
+            if created:
+                marker.unlink()
+            work.rmdir()
+        raise
+    try:
+        yield work
+    finally:
+        reclaim_stages(root, only=work)
+
+
+def reclaim_stages(root, *, only=None):
+    """Under the writer lock, discard only marked, abandoned snapshot stages."""
+    names = {f"{name}.json" for name in (*SNAPSHOTS, "meta")}
+    for stage in (only,) if only is not None else root.glob(".pw-retry-*"):
+        with suppress(OSError):
+            if not stat.S_ISDIR(stage.lstat().st_mode) or stage.is_junction():
+                continue
+            marker = stage / ".stage-owner"
+            expected = ("polywitness-retry-v1/" + stage.name).encode()
+            if not stat.S_ISREG(marker.lstat().st_mode) or marker.stat().st_size != len(
+                expected
+            ):
+                continue
+            if marker.read_bytes() != expected:
+                continue
+            old = stage / "old"
+            files = list(stage.iterdir())
+            if old in files:
+                if not stat.S_ISDIR(old.lstat().st_mode) or old.is_junction():
+                    continue
+                files.remove(old)
+                files.extend(old.iterdir())
+            if any(
+                not stat.S_ISREG(p.lstat().st_mode)
+                or (
+                    p.name not in names
+                    and p not in (marker, old / "plan.json")
+                    and not re.fullmatch(r"\.stage-write-[a-z0-9_]{8}", p.name)
+                )
+                for p in files
+            ):
+                continue
+            for path in files:
+                if path != marker:
+                    path.unlink()
+            if old.exists():
+                old.rmdir()
+            marker.unlink()
+            stage.rmdir()
+
+
+def retry_snapshot(root, address, client, page_size, max_pages, meta):
+    """Both histories are finished. Re-read only snapshots into private staging."""
+    with retry_stage(root) as work:
+        old = work / "old"
+        old.mkdir()
+        for name in (*SNAPSHOTS, "meta"):
+            path = file_for(root, name)
+            if path.exists():
+                copy_checked(path, old / path.name)
+                if name == "markets":
+                    copy_checked(path, work / path.name)
+        result = collect_locked(
+            work, address, client, page_size, max_pages, meta, histories=root
+        )
+        if not all(result[k]["complete"] for k in HISTORIES):
+            raise OSError("Saved history changed during retry")
+        if not result["complete"]:
+            select_sections(work, old, meta, result)
+            publish(work, result, root)
+        plan = {}
+        for name in (*SNAPSHOTS, "meta"):
+            new = file_for(work, name)
+            prior = retry_hash(old / new.name)
+            if prior != retry_hash(root / new.name):
+                raise OSError("Saved wallet changed during retry")
+            plan[new.name] = [prior, retry_hash(new)]
+        save(old, "plan", plan)
+        backup = root / ".retry-previous"
+        if retry_backup(root) is not None:
+            raise OSError("Unexpected concurrent retry")
+        old.rename(backup)
+        for name in (*SNAPSHOTS, "meta"):
+            new = file_for(work, name)
+            new.replace(root / new.name)
+        # A single directory rename switches all six sections and the receipt.
+        backup.rename(old)
+        return result
+
+
+def check_snapshot_targets(root):
+    targets = (root / (name + ".json") for name in (*SNAPSHOTS, "meta"))
+    check_replaceable(p for p in targets if p.exists())
+
+
+def collect(home, address, client, page_size=1000, max_pages=1000, *, incomplete_only=False):
     root = directory(home, address)
     with exclusive(root):
+        restore_retry(root)
+        reclaim_stages(root)
+        check_snapshot_targets(root)
         try:
             meta = checkpoint_data(root)
+            if incomplete_only and (meta is None or meta.get("complete")):
+                raise ComputerOnly
             if meta is None:
                 return recover(root, address, client, page_size, max_pages)
         except FILE_ERRORS:
@@ -769,6 +1071,13 @@ def collect(home, address, client, page_size=1000, max_pages=1000):
                     for name in FILES
                 },
             )
+        if (
+            meta
+            and not meta["complete"]
+            and all(meta[k]["complete"] for k in HISTORIES)
+            and any(meta[k]["complete"] or meta[k]["pages"] for k in SNAPSHOTS)
+        ):
+            return retry_snapshot(root, address, client, page_size, max_pages, meta)
         return collect_locked(root, address, client, page_size, max_pages, meta)
 
 
@@ -887,11 +1196,24 @@ def collect_events(root, slugs, client, meta):
     save(root, "meta", meta)
 
 
-def collect_locked(root, address, client, page_size, max_pages, meta):
+def collect_locked(root, address, client, page_size, max_pages, meta, *, histories=None):
     address = normalize_address(address)
     refresh = meta.get("complete", False)
-    meta = {name: meta[name] for name in HISTORIES if name in meta}
+    # While a desktop refresh pages through history, its checkpoints must
+    # continue to describe the last saved positions, even across a restart.
+    retained = histories is None and any(
+        meta.get(k, {}).get("complete") or meta.get(k, {}).get("pages") for k in SNAPSHOTS
+    )
+    meta = {name: meta[name] for name in (FILES if retained else HISTORIES) if name in meta}
     meta.update(walk=WALK_VERSION, complete=False)
+    if refresh and retained:
+        for name in (*SNAPSHOT_ORDER, "events"):
+            meta[name] = earlier(meta[name], "partial_walk")
+        # Saved prices still support an estimate, but are no longer current
+        # for the new history until the replacement walk finishes.
+        meta["markets"] = dict(
+            meta["markets"], complete=False, estimated=sorted(read(root, "markets", {}))
+        )
     for name in FILES:
         meta.setdefault(name, dict(pages=0, complete=False, count=0))
     for name in HISTORIES:
@@ -943,11 +1265,17 @@ def collect_locked(root, address, client, page_size, max_pages, meta):
                 meta[endpoint] = shifted_history(not initial, reason)
                 checkpoint()
                 file_for(root, endpoint + ".pending").unlink(missing_ok=True)
+            if retained:
+                continue  # The staged walk reads the finished histories once.
             # A shifted walk still needs the retained history's saved estimates.
-            rows = (
-                file_rows(file_for(root, endpoint)) if file_for(root, endpoint).exists() else ()
-            )
+            source = file_for(histories if histories is not None else root, endpoint)
+            rows = file_rows(source) if source.exists() else ()
         else:
+            if retained:
+                if all(meta[name]["complete"] for name in HISTORIES):
+                    return retry_snapshot(root, address, client, page_size, max_pages, meta)
+                publish(root, meta)
+                return meta
             if not all(meta[name]["complete"] for name in HISTORIES):
                 break
             rows = snapshot(root, endpoint, address, client, page_size, meta)
@@ -999,8 +1327,8 @@ def collect_locked(root, address, client, page_size, max_pages, meta):
                     cid for row in file_rows(draft) if (cid := combo_condition(row))
                 )
     progress["estimated"] = sorted(conditions & markets.keys())
-    if not all(meta[name]["complete"] for name in PAGED):
-        publish(root, meta)
+    if not all(meta[name]["complete"] for name in PAGED) and histories is None:
+        publish(root, meta, histories)
         return meta
     collect_events(root, slugs, client, meta)
     progress["refresh"] = True
@@ -1026,5 +1354,5 @@ def collect_locked(root, address, client, page_size, max_pages, meta):
     progress["missing"] = sorted(missing)
     progress["estimated"] = sorted(missing & markets.keys())
     meta["complete"] = all(meta[k]["complete"] for k in FILES)
-    publish(root, meta)
+    publish(root, meta, histories)
     return meta

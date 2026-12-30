@@ -6,6 +6,8 @@
 
 Polywitness records a public Polymarket order book and reconciles public wallet activity. Use it to ask what depth was visible at a particular receive time, or how much of a wallet's result depends on open inventory. The project never trades or signs anything. No account credentials are needed.
 
+**Optional Insights preview.** Compare wallet readings, follow a trader into a market and replay a portfolio against recorded depth. It is experimental, off by default and built from a source checkout. The Windows download and the dashboard installed by pip do not include it. [Insights guide](https://github.com/arcavalone/polywitness/blob/main/apps/mobile/README.md), [history files](https://github.com/arcavalone/polywitness/blob/main/apps/HISTORY.md), [research MCP server](https://github.com/arcavalone/polywitness/blob/main/apps/research_mcp/README.md)
+
 ![Dashboard in dark mode with the order book beside the wallet result, the cash behind it, a claim check, results by market and the activity ledger](https://github.com/arcavalone/polywitness/raw/main/docs/images/dashboard.png)
 
 *The built-in demo. All data shown is synthetic.*
@@ -104,7 +106,7 @@ For Pump.fun:
 
 Start the dashboard with `polywitness dash --allow-collect` and open the private link it prints. Inspect a wallet, then choose **Collect history**. The files are the ones `polywitness wallet collect` writes, and either can continue the other's work.
 
-- **Stop** takes effect before the next request to the venue. Every page read so far is saved. **Resume** continues the activity and trade histories from there. Positions, events and market data are read again in every run.
+- **Stop** takes effect before the next request to the venue. Finished history pages are saved. **Resume** continues the activity and trade histories from there. On a retry or refresh, stopping discards staged snapshot pages and keeps earlier positions. A section retained from an earlier run is excluded from the current audit.
 - Closing the page does not stop a collection. Pressing Ctrl+C in the terminal does, also when the page cannot reach the dashboard.
 - One run reads up to the same number of new pages as the command. A busy wallet can need several runs.
 - **Collect again** reads the whole history again. The saved result shows as incomplete until that finishes.
@@ -115,7 +117,7 @@ The link holds a random key that changes each time the dashboard starts. Do not 
 
 ### See it on your phone
 
-`polywitness phone` lets your own phone open the wallet page from this computer for a limited time. The phone can look up public wallets on all three sites. Access is read only.
+`polywitness phone` lets your own phone open the wallet page from this computer for a limited time. The phone can look up public wallets on all three sites. By default it can only read.
 
 A paired, unlocked phone can open any audit saved on this computer in a window started without `--demo`. The connection and saved audits were tried on an iPhone. Android is untested. **Saved audit** is available after the public Polymarket wallet overview loads. Choose it to read saved totals and activity. If there is no audit, collect it on the computer first.
 
@@ -125,7 +127,9 @@ It is off unless you start it, and it ends after 15 minutes, or after the time y
 2. The phone then shows 8 characters. Type them on the computer to confirm that phone.
 3. Choose **Unlock to finish** on the phone within 90 seconds. If you do not, the pairing is dropped.
 
-After that the phone needs only its own unlock. The page locks and clears every figure after 30 seconds out of sight or when you choose **Lock**. When the computer stops, the phone can read nothing new, and it clears what it shows within about 45 seconds. Nothing is stored in the phone's browser. The phone cannot collect data, download reports or replay recordings. Profile pictures stay off the phone. `polywitness phone --forget` forgets the paired phone, and `--demo` shows made-up wallets.
+After that the phone needs only its own unlock. The page locks and clears every figure after 30 seconds out of sight or when you choose **Lock**. When the computer stops, the phone can read nothing new, and it clears what it shows within about 45 seconds. Nothing is stored in the phone's browser. The phone cannot download reports. It can replay a recording or start a collection only if you allow that on the computer. Profile pictures stay off the phone. `polywitness phone --forget` forgets the paired phone, and `--demo` shows made-up wallets.
+
+Two options add more for one window. `--recording DIR` shares one closed, indexed recording. `--allow-collect ADDRESS` lets the phone start one collection of that Polymarket wallet, saved on the computer. Locking the phone leaves a running collection going. Choose **Stop** on the phone or end the window to stop it. These two options were tested in a browser with a simulated phone unlock, not yet on a real phone. [Details](https://github.com/arcavalone/polywitness/blob/main/docs/paired-v5.md)
 
 ### Explain a result
 

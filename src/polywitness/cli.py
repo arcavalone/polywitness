@@ -115,7 +115,7 @@ def main(argv=None):
     phone = commands.add_parser(
         "phone",
         help="Show the wallet page on your own paired phone for a limited time. It needs "
-        "Tailscale on both devices and only reads.",
+        "Tailscale on both devices. It only reads unless you add --allow-collect.",
     )
     phone.add_argument(
         "--for",
@@ -126,6 +126,12 @@ def main(argv=None):
     )
     phone.add_argument("--demo", action="store_true", help="Show made-up wallets only.")
     phone.add_argument("--forget", action="store_true", help="Forget the paired phone.")
+    phone.add_argument("--recording", type=Path, help="Share one closed, indexed recording.")
+    phone.add_argument(
+        "--allow-collect",
+        metavar="ADDRESS",
+        help="Allow one collection of this Polymarket wallet for this window.",
+    )
     args = parser.parse_args(argv)
     try:
         return dispatch(args)
@@ -193,7 +199,12 @@ def dispatch(args):
                 raise
             raise RuntimeError("this copy of Polywitness has no phone connection") from None
 
-        return command.main(home(), cfg, WINDOWS[args.window], args.forget, args.demo)
+        extras = {}
+        if args.recording is not None:
+            extras["recording"] = args.recording
+        if args.allow_collect is not None:
+            extras["address"] = args.allow_collect
+        return command.main(home(), cfg, WINDOWS[args.window], args.forget, args.demo, **extras)
 
     from .tape.client import source
 

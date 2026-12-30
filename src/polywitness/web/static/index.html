@@ -598,6 +598,7 @@ const walletSources = {
 const walletReasons = {
   unreadable_file: ['Wallet files', 'The saved file could not be read'],
   partial_walk: ['Wallet snapshot', 'Collection is incomplete'],
+  earlier_snapshot: ['Wallet snapshot', 'Earlier rows kept on disk and excluded from this audit'],
   legacy_receipt: ['Wallet snapshot', 'Collect again to update this older snapshot'],
   generation_changed: ['Wallet snapshot', 'The saved files changed during verification'],
   stored_history_mismatch: ['Wallet history', 'The saved rows differ from the collection receipt'],
@@ -1466,7 +1467,7 @@ const collectSteps = {
 };
 const collectEnds = {
   stopping: 'Stopping after the current request…',
-  stopped: 'Stopped. Every page read so far is saved.',
+  stopped: 'Stopped. Finished history pages are saved. Earlier positions are kept.',
   complete: 'Collection finished.',
   incomplete: 'The history was read, but the result is incomplete. The audit warnings say why.'
 };
@@ -1519,7 +1520,8 @@ function showCollection({job, next}) {
   }
   const name = job ? job.address.slice(0, 6) + '…' + job.address.slice(-4) + ': ' : '';
   text('collectMessage', collectNote || (!collectRunning && !mine ? '' : job.state === 'running' ? name + 'collecting.' :
-    name + (job.state === 'paused' ? lookup(collectPauses, job.problem, 'This run reached its page limit. Resume continues from the last saved page.') :
+    name + (job.problem === 'snapshot_kept' ? 'Collection incomplete. Earlier rows kept. See the audit for details.' :
+      job.state === 'paused' ? lookup(collectPauses, job.problem, 'This run reached its page limit. Resume continues from the last saved page.') :
       job.state === 'failed' ? lookup(collectProblems, job.problem, 'The collection stopped unexpectedly. Saved pages are kept.') :
         collectEnds[job.state])));
   text('collectCount', !collectRunning ? '' : job.waiting ? 'Waiting before the next request.' :

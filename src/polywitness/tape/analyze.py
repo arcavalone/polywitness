@@ -5,6 +5,7 @@ import os
 import tempfile
 import time
 from collections import Counter, defaultdict, deque
+from contextlib import suppress
 from pathlib import Path
 
 from .book import Book, apply_event, number
@@ -23,16 +24,22 @@ from .recorder import (
 from .repair import PENDING, with_pending
 
 
-def atomic(path, content):
+def atomic(path, content, *, prefix=None):
     path.parent.mkdir(parents=True, exist_ok=True)
     data = content if isinstance(content, bytes) else content.encode("utf8")
-    with tempfile.NamedTemporaryFile("wb", dir=path.parent, delete=False) as f:
-        tmp = Path(f.name)
-        f.write(data)
+    tmp = None
     try:
+        with tempfile.NamedTemporaryFile(
+            "wb", dir=path.parent, delete=False, prefix=prefix
+        ) as f:
+            tmp = Path(f.name)
+            f.write(data)
         os.replace(tmp, path)
-    finally:
-        tmp.unlink(missing_ok=True)
+    except BaseException:
+        if tmp is not None:
+            with suppress(OSError):
+                tmp.unlink(missing_ok=True)
+        raise
 
 
 def ratio(n, d):

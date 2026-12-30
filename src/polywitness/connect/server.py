@@ -75,11 +75,19 @@ def dispatch(server, route, token, data):
     path, params, wallet = data["path"], data["params"], data["wallet"]
     if type(params) is not dict or not all(isinstance(v, str) for v in params.values()):
         raise Denied(400)
-    ticket, deadline = s.begin(token)
+    if path in server.paths and path in ("/api/paired/status", "/api/paired/stop"):
+        ticket, deadline = s.begin(
+            token, polling=path.endswith("/status"), stop=path.endswith("/stop")
+        )
+    else:
+        ticket, deadline = s.begin(token)
     try:
         if path not in server.paths:
             raise Denied(404)
-        response = server.dashboard.reply(path, params, wallet, deadline)
+        if path.startswith("/api/paired/"):
+            response = server.dashboard.paired.reply(path, params, wallet, deadline, s, ticket)
+        else:
+            response = server.dashboard.reply(path, params, wallet, deadline)
     finally:
         s.finish(ticket)
     return response
@@ -238,7 +246,9 @@ def adapter(dashboard, session, host, origin, *, files=None, paths=None):
     if files is None or paths is None:
         from ..web.server import PHONE_PATHS, phone_files
 
-        files, paths = phone_files(), PHONE_PATHS
+        files, paths = phone_files(), PHONE_PATHS.copy()
+        if hasattr(dashboard, "paired"):
+            paths.update(dashboard.paired.paths())
     server = Adapter(("127.0.0.1", 0), Handler)
     server.dashboard, server.session = dashboard, session
     server.slots = threading.BoundedSemaphore(12)

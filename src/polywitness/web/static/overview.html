@@ -225,6 +225,10 @@ footer { padding-bottom: calc(32px + env(safe-area-inset-bottom)); }
   header a { justify-self: start; padding-left: 0; }
   #mode { justify-self: end; }
 }
+@media (max-width: 370px) {
+  header .brand, header .choice { grid-column: 1 / -1; }
+  header .choice select { flex: 1; min-width: 0; }
+}
 </style>
 </head>
 <body>

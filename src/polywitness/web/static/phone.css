@@ -17,6 +17,18 @@ body.gated > #gate {
 #gate button { min-height: 52px; font-size: 16px; }
 #gate button:disabled { opacity: .6; }
 #lock { justify-self: start; }
+#pairedTools { flex: 1 0 100%; width: 100%; overflow-wrap: anywhere; }
+#pairedTools section { padding-block: 14px; border-bottom: 1px solid var(--line); }
+#pairedTools button, #pairedTools select, #pairedTools input { min-height: 44px; font-size: 16px; }
+#pairedTools p, #pairedTools label { margin-block: 6px; display: block; }
+#pairedTools select, #pairedTools input { width: 100%; }
+#pairedActions, #pairedSeekActions { display: flex; gap: 8px; flex-wrap: wrap; }
+#pairedSeekActions { margin-top: 8px; }
+#pairedBook { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+#pairedBook > p { grid-column: 1 / -1; }
+#pairedBook div p { display: flex; gap: 6px; justify-content: space-between; font-family: var(--mono); }
+#pairedBook h3 { font-size: 14px; }
+#pairedTime { padding: 0; accent-color: var(--focus); }
 #matches button, #walletMessage button { display: block; margin-top: 8px; min-height: 44px; }
 table .link { min-height: 44px; }
 #walletMessage { overflow-wrap: anywhere; }

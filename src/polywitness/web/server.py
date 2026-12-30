@@ -30,7 +30,7 @@ from ..wallet.overview import Pictures, extras, overview, picture, picture_type,
 from ..wallet.page import page
 from ..wallet.report import render
 from ..wallet.verify import verified_snapshot
-from . import phone_page, saved
+from . import paired, phone_page, saved
 from .collect import ROUTES as COLLECT_ROUTES
 from .collect import Collections, Refused, loopback, rejection
 
@@ -211,7 +211,7 @@ def phone_files():
         "/": ((head + scripts + tail).encode(), "text/html; charset=utf-8"),
         "/overview.js": (("(() => {\n" + script + "\n})();").encode(), code),
         "/audit.js": (audit.encode(), code),
-        "/phone.js": (static("phone.js"), code),
+        "/phone.js": (static("paired.js") + b"\n" + static("phone.js"), code),
         "/phone.css": (static("phone.css"), "text/css; charset=utf-8"),
         "/icon.png": (static("icon.png"), "image/png"),
     }
@@ -235,6 +235,7 @@ class Dashboard:
             pumpfun=(pumpfun, pumpfun.SolanaClient(), DemoSolana()),
         )
         self.audits = WalletAudits()
+        self.paired = paired.Window()
         self.ledgers = Ledgers()
         # Each admitted request owns its permit through completion or expiry.
         self.workers = threading.BoundedSemaphore(8)
@@ -316,6 +317,9 @@ class Dashboard:
             if path in ("/api/wallet", "/api/ledger"):
                 return saved.reply(self, lookup, url)
             status, data, *_ = lookup.run(self, url)
+            if path == "/api/mode" and status == 200 and self.paired.paths():
+                data.pop("collect", None)
+                data["paired"] = self.paired.mode()
             if time.monotonic() >= lookup.expires:
                 status, data = lookup.late()
             if not isinstance(data, bytes):

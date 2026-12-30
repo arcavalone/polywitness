@@ -1873,7 +1873,7 @@ CASES.append(
         "polywitness.wallet.collector",
         "snapshot",
         "rows = list(by_token.values())",
-        "rows = read(root, endpoint, list(by_token.values()))",
+        "rows = read(root.parent, endpoint, list(by_token.values()))",
         "wallet.test_snapshot.Snapshots.test_shifted_positions",
     )
 )
@@ -2132,7 +2132,7 @@ CASES.append(
         "polywitness.wallet.collector",
         "snapshot",
         "by_token[token] = row",
-        "by_token[token] = read(root, endpoint, [row])[0]",
+        'by_token[token] = read(root / "old" if (root / "old").exists() else root, endpoint, [row])[0]',
         "wallet.test_snapshot.Snapshots.test_market_retry_refreshes_quotes",
     )
 )
@@ -2143,8 +2143,8 @@ CASES.append(
         "hide interrupted market estimates",
         "polywitness.wallet.collector",
         "collect_locked",
-        'progress["estimated"] = sorted(conditions & markets.keys())',
-        "pass",
+        'estimated=sorted(read(root, "markets", {}))',
+        "estimated=[]",
         "wallet.test_snapshot.Snapshots.test_interrupted_estimate",
     )
 )
@@ -2301,8 +2301,8 @@ CASES.append(
         "skip saved conditions after a history shift",
         "polywitness.wallet.collector",
         "collect_locked",
-        'file_for(root, endpoint + ".pending").unlink(missing_ok=True)',
-        'file_for(root, endpoint + ".pending").unlink(missing_ok=True)\n                continue',
+        "meta[endpoint] = shifted_history(not initial, reason)",
+        'meta[endpoint] = shifted_history(not initial, reason)\n                meta["markets"]["estimated"] = []',
         "wallet.test_snapshot.Snapshots.test_saved_quote_after_history_shift",
     )
 )

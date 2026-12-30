@@ -821,7 +821,7 @@ def inspect(cache):
     return report
 
 
-def verify(root, cache):
+def verify(root, cache, *, progress=None):
     root = Path(root).resolve(strict=True)
     cache = folder(cache, root)
     result = inspect(cache)
@@ -831,6 +831,8 @@ def verify(root, cache):
     if not result["hours"]:
         raise ValueError("no published hours")
     for text in result["hours"]:
+        if progress:
+            progress(text)
         hour = parse(text)
         try:
             with verified(root, cache, hour, identity(root, hour), lambda: None):

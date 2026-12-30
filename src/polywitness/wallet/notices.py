@@ -18,6 +18,10 @@ SOURCES = {
 REASONS = {
     "unreadable_file": ("Wallet files", "The saved file could not be read"),
     "partial_walk": ("Wallet snapshot", "Collection is incomplete"),
+    "earlier_snapshot": (
+        "Wallet snapshot",
+        "Earlier rows kept on disk and excluded from this audit",
+    ),
     "legacy_receipt": ("Wallet snapshot", "Collect again to update this older snapshot"),
     "generation_changed": ("Wallet snapshot", "The saved files changed during verification"),
     "stored_history_mismatch": (

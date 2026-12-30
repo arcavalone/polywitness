@@ -14,8 +14,8 @@ From 1.0, these stay compatible until the next major version:
 ## Before 1.0
 
 - Test on macOS, on Android phones and with screen readers.
-- Open recorded order books on a paired phone.
-- Start and stop one wallet collection from a paired phone.
+- Try recorded order books and phone-started collections on real phones.
+- Finish the optional Insights preview, or leave it out of 1.0.
 - Test the container setup from a clean machine.
 - Run long live recordings and collect several large public wallets with the release candidate.
 - Check conversion and fee results against independent records with matching cutoffs. The venue-style estimate stays experimental until this is done.
@@ -26,4 +26,4 @@ The dashboard's own `/api` routes serve its pages and can change in any version.
 
 ## Not planned
 
-Trading, order placement, account keys, hosted accounts, wallet rankings of our own and copy trading. The overview shows the rank Polymarket gives a wallet.
+Trading, order placement, account keys, hosted accounts, a proprietary trader score and copy trading. The optional Insights preview shows Polymarket's own board and lets you sort comparable wallets you saved. Neither establishes trading skill.

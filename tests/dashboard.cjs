@@ -1137,7 +1137,7 @@ async function testCollection() {
   h.take('collect?').send({job: job('stopped'), next: 'resume'});
   await settle(3);
   assert.equal(h.read('collectStart'), 'Resume');
-  assert.match(h.read('collectMessage'), /Every page read so far is saved/);
+  assert.match(h.read('collectMessage'), /Finished history pages are saved. Earlier positions are kept/);
   sent = h.take('wallet?');
   assert.equal(sent.headers['X-Wallet'], address, 'The ended collection must be shown');
   h.el('claimed').value = '-1250';

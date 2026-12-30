@@ -242,7 +242,7 @@ class Files(Base):
         original = re.sub(r"^// (?:end )?desktop only\n", "", script, flags=re.M)
         self.assertEqual(
             b64encode(hashlib.sha256(original.encode()).digest()).decode(),
-            "m05S0z5XUvmGcGqUT+bqkyx0yn0ilxDqdRP6Z3a4T8Q=",
+            "KCakHQJn8hInuyBj9nQF2C759xIgGv3DEcGz/CpsKzc=",
         )
 
     def test_saved_build(self):

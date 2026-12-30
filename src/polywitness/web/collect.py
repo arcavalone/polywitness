@@ -4,20 +4,24 @@ import ipaddress
 import secrets
 import shutil
 import threading
+import time
 import traceback
 from contextvars import Context
 from urllib.parse import urlsplit
 
-from ..http import RemoteError, ReplyTooLarge, Urllib
+from ..http import MAX_REPLY, RemoteError, ReplyTooLarge, Urllib
 from ..wallet.client import PolymarketClient
 from ..wallet.collector import (
     FILES,
     HISTORIES,
     WALK_VERSION,
+    ComputerOnly,
     collect,
     directory,
     local_files,
     read,
+    space_check,
+    valid_progress,
 )
 from ..wallet.lock import forget
 
@@ -33,6 +37,30 @@ class Stopped(Exception):
 
 class LowDisk(Exception):
     pass
+
+
+def check_space(folder, size):
+    if shutil.disk_usage(folder).free < DISK_FLOOR + size:
+        raise LowDisk
+
+
+class LimitReached(Exception):
+    pass
+
+
+class PhoneBudget:
+    def __init__(self, until):
+        self.until = min(until, time.monotonic() + 900)
+        self.remaining = 256 << 20
+
+    def charge(self, amount):
+        self.remaining -= amount
+
+    def left(self):
+        left = self.until - time.monotonic()
+        if left <= 0:
+            raise LimitReached
+        return left
 
 
 class Refused(Exception):
@@ -70,13 +98,21 @@ def rejection(headers, key, posting):
 
 def saved_state(path):
     """Name what a collection of this folder would do now."""
-    if not any(local_files(path)):
-        return "new"
     try:
+        if not any(local_files(path)):
+            return "new"
         meta = read(path, "meta")
         if meta["walk"] != WALK_VERSION:
             return "rebuild"
         if meta["complete"] is True:
+            for name in FILES:
+                item = meta.get(name)
+                if (
+                    not isinstance(item, dict)
+                    or not valid_progress(item, name)
+                    or not item["complete"]
+                ):
+                    return "rebuild"
             return "refresh"
         histories = [meta[name] for name in HISTORIES]
         done = all(
@@ -89,7 +125,7 @@ def saved_state(path):
 
 
 class Reader(PolymarketClient):
-    """Check for a stop before every request. Every page read so far is already saved."""
+    """Check for a stop before each request. Snapshot replacements are staged."""
 
     def __init__(self, job, transport):
         self.job = job
@@ -103,8 +139,35 @@ class Reader(PolymarketClient):
         if shutil.disk_usage(job.path).free < DISK_FLOOR:
             raise LowDisk
         job.venue_failed = False
+        if job.budget:
+            if job.requests >= 2000 or job.budget.remaining <= 0:
+                raise LimitReached
+            timeout = min(timeout, job.budget.left())
         job.requests += 1
         try:
+            if job.budget:
+                limit = min(MAX_REPLY, job.budget.remaining)
+                before = job.budget.remaining
+                try:
+                    response = self.wire.request(
+                        url, body, timeout, limit=limit, charge=job.budget.charge
+                    )
+                except ReplyTooLarge:
+                    if limit == before or time.monotonic() >= job.budget.until:
+                        raise LimitReached from None
+                    raise
+                except OSError:
+                    if job.budget.remaining <= 0 or time.monotonic() >= job.budget.until:
+                        raise LimitReached from None
+                    raise
+                # A test transport may return a complete response in one step.
+                counted = before - job.budget.remaining
+                job.budget.charge(max(0, len(response.body) - counted))
+                if job.budget.remaining < 0 or time.monotonic() >= job.budget.until:
+                    raise LimitReached
+                if len(response.body) > limit:
+                    raise ReplyTooLarge(limit)
+                return response
             return self.wire.request(url, body, timeout)
         except OSError:
             job.venue_failed = True
@@ -113,6 +176,8 @@ class Reader(PolymarketClient):
     def pause(self, seconds):
         # The venue can ask for a wait of several minutes.
         self.job.waiting = True
+        if self.job.budget:
+            seconds = min(seconds, self.job.budget.left())
         self.job.stop.wait(seconds)
         self.job.waiting = False
 
@@ -132,7 +197,8 @@ class Reader(PolymarketClient):
 
 
 class Job:
-    def __init__(self, address, path):
+    def __init__(self, address, path, budget=None):
+        self.budget = budget
         self.address = address
         self.path = path
         self.stop = threading.Event()
@@ -161,6 +227,8 @@ def outcome(meta, venue_failed):
         return "complete", None
     if meta.get("reason") == "recovery_failed":
         return "failed", "venue" if venue_failed else "files"
+    if meta.get("reason") == "snapshot_kept":
+        return "incomplete", "snapshot_kept"
     for name in HISTORIES:
         reason = meta[name].get("reason")
         if not meta[name]["complete"] and reason in RESUMABLE:
@@ -194,7 +262,7 @@ class Collections:
                 answer["next"] = None if busy else saved_state(path)
             return answer
 
-    def start(self, address, expected):
+    def start(self, address, expected, *, commit=None, budget=None):
         path = directory(self.root, address)
         with self.audits.lock:
             if self.job is not None and self.job.state == "running":
@@ -202,10 +270,17 @@ class Collections:
             # A stale tab must not turn a finished collection into a full refresh.
             if saved_state(path) != expected:
                 raise Refused("The saved files changed since this page loaded them.")
-            job = Job(path.name, path)
+            job = Job(path.name, path, budget)
             thread = threading.Thread(target=Context().run, args=(self.run, job), daemon=True)
-            thread.start()
-            self.job, self.thread = job, thread
+
+            def launch():
+                thread.start()
+                self.job, self.thread = job, thread
+
+            if commit:
+                commit(launch)
+            else:
+                launch()
 
     def stop(self):
         job = self.job
@@ -228,6 +303,10 @@ class Collections:
     def collect(self, job):
         # An audit that began earlier may still have the saved files open.
         while True:
+            if job.stop.is_set():
+                return "stopped", None
+            if job.budget and time.monotonic() >= job.budget.until:
+                return "paused", "limit"
             with self.audits.lock:
                 if job.path not in self.audits.active:
                     break
@@ -236,8 +315,14 @@ class Collections:
         try:
             forget(job.path)
             client = Reader(job, self.transport)
-            meta = collect(self.root, job.address, client, *self.budget)
+            options = {"incomplete_only": True} if job.budget else {}
+            with space_check.set(check_space if job.budget else None):
+                meta = collect(self.root, job.address, client, *self.budget, **options)
             return outcome(meta, job.venue_failed)
+        except LimitReached:
+            return "paused", "limit"
+        except ComputerOnly:
+            return "paused", "stale"
         except Stopped:
             return "stopped", None
         except LowDisk:

@@ -1,5 +1,30 @@
 # Architecture
 
+## Optional Insights client
+
+The Expo client under `apps/mobile` shares its screens and calculations between the
+native build and the optional desktop web export. Desktop adds `/insights` only with
+`apps/desktop.py --insights`. The existing dashboard, command-line and paired routes
+keep their contracts. The regular Python package does not ship the Expo export.
+
+The client stores one current and one earlier reading per retained wallet, alongside
+local groups, thresholds and the last 100 crossings. Native builds use SQLite key-value
+storage. The browser uses local storage. Samples have a different storage key in demo mode.
+No group, alert history or comparison baseline goes to a venue. A requested public lookup
+does send the chosen wallet address. Local data can appear in device backups.
+
+Public desktop reads use the existing request budget. The adapter constructs four fixed
+Polymarket URLs and forwards numeric text without changing its precision. It accepts
+no arbitrary destination. Hyperliquid and Pump.fun use the existing overview handlers.
+Only the exported page, its single script and its icon are added to the server.
+The build map and third-party notices are outside the browser routes.
+
+When a recording is selected at desktop startup, the existing tape reader uses manual
+index mode. The client checks the start and arrival against the recorded time range
+and requests the outcome at arrival. Only a clean book at that time is eligible.
+The depth walk uses integer arithmetic and charges the specified fee only on filled
+value. Pasted books are unverified and cover one instant.
+
 ## Configuration
 
 The optional `polywitness.toml` is read from the current directory. Explicit flags override environment values, which override TOML, which overrides defaults. Environment names use the section path in uppercase, such as `POLYWITNESS_TAPE_DISCOVERY_TOP_N`. Lists use comma separators. Set `POLYWITNESS_OFFLINE=1` for loopback-only transport.
@@ -162,7 +187,7 @@ The head check requests 1,000 rows, or 999 for a 1,000-row walk. It follows sibl
 
 ### Prices and publication
 
-The call finishing both histories rereads positions and closed positions into JSON snapshots. With calls spread over time, the ledger can end well before the marks are read. Nonzero `last_event_at` values must be non-decreasing. Missing, null and zero clocks count as `zero_clock` and have no ordering requirement. Both OPEN and CLOSED require a nonempty string `token_id`. A strictly later copy replaces the prior row at the end of the file and increments `repeated`. Other repeats and decreasing clocks give `snapshot_shifted`. Each page rewrites the growing snapshot. A refused position cursor or more than 1,000 pages per status leaves the folder incomplete. The latter gives `snapshot_page_limit` above one million rows at the default width.
+The call finishing both histories rereads positions and closed positions into JSON snapshots. With calls spread over time, the ledger can end well before the marks are read. Nonzero `last_event_at` values must be non-decreasing. Missing, null and zero clocks count as `zero_clock` and have no ordering requirement. Both OPEN and CLOSED require a nonempty string `token_id`. A strictly later copy replaces the prior row at the end of the file and increments `repeated`. Other repeats and decreasing clocks give `snapshot_shifted`. During a first collection, each page rewrites the growing snapshot. Retry and refresh stage replacement pages privately. At the end, the collector chooses each section and switches the saved set and its receipt together. See [paired collection](paired-v5.md) for the selection rules. A refused position cursor or more than 1,000 pages per status leaves the folder incomplete. The latter gives `snapshot_page_limit` above one million rows at the default width.
 
 Gamma markets are requested in batches of 25 conditions with a separate lookup for resolved markets. Saved quotes can support estimates during an interrupted refresh. Only current responses count toward completion. Positions supply prices and labels. A silently omitted position or a new row behind the cursor can be missed. Inactive markets and holdings under 0.1 share are absent. The audit falls back to market prices and flags unpriced residuals as `mark_incomplete`.
 

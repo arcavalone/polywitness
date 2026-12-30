@@ -98,6 +98,34 @@ def read_capped(reply, limit):
     return body
 
 
+def read_metered(reply, limit, charge):
+    """Count body bytes as they arrive, even if the request times out later."""
+    expected = reply.length
+    if expected is not None and expected > limit:
+        raise ReplyTooLarge(limit)
+    parts = []
+    total = 0
+    while expected is None or total < expected:
+        # On a socket exception HTTPResponse can discard a partial read.
+        # Reserve only that outstanding chunk, never the entire response.
+        size = min(65536, (limit + 1 if expected is None else expected) - total)
+        try:
+            part = reply.read(size)
+        except OSError, http.client.HTTPException:
+            charge(size)
+            raise
+        if not part:
+            if expected is not None:
+                raise OSError("short response body")
+            break
+        charge(len(part))
+        total += len(part)
+        if total > limit:
+            raise ReplyTooLarge(limit)
+        parts.append(part)
+    return b"".join(parts)
+
+
 class Transport(Protocol):
     def request(self, url: str, body: bytes | None = None, timeout: float = 10) -> Response: ...
 
@@ -153,7 +181,7 @@ def resolve(host, port, secure, expires):
 
 
 class Urllib:
-    def request(self, url, body=None, timeout=10, *, limit=None):
+    def request(self, url, body=None, timeout=10, *, limit=None, charge=None):
         expires = time.monotonic() + time_left(timeout)
         guard(url)
         parts = urlsplit(url)
@@ -233,7 +261,11 @@ class Urllib:
             conn.request(method, target, body, headers)
             with conn.getresponse() as reply:
                 if limit is not None:
-                    body = read_capped(reply, limit)
+                    body = (
+                        read_metered(reply, limit, charge)
+                        if charge
+                        else read_capped(reply, limit)
+                    )
                     return Response(reply.status, body, dict(reply.headers.items()))
                 return Response(reply.status, read_reply(reply), dict(reply.headers.items()))
         except http.client.HTTPException as exc:

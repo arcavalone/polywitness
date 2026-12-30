@@ -185,7 +185,521 @@ class StopAndResume(unittest.TestCase):
         self.check("recovery")
 
 
+class Retry(Case):
+    def test_staging_respects_space_floor(self):
+        budget = collect.PhoneBudget(time.monotonic() + 900)
+        self.jobs.transport = SimpleNamespace(
+            request=lambda url, body, timeout, **kw: self.venue.request(url, body, timeout)
+        )
+        with patch("shutil.disk_usage", return_value=SimpleNamespace(free=collect.DISK_FLOOR)):
+            self.jobs.start(ADDRESS, "retry", budget=budget)
+            self.assertEqual(self.finish(), ("failed", "disk"))
+        self.assertEqual(self.jobs.job.requests, 0)
+        self.assertEqual(self.saved(), self.before)
+
+    def test_history_copy_respects_space_floor(self):
+        draft = file_for(self.folder, "activity.pending")
+        baseline = file_for(self.folder, "activity")
+        draft.write_bytes(b"{}\n")
+        with patch(
+            "shutil.disk_usage", return_value=SimpleNamespace(free=collect.DISK_FLOOR + 2)
+        ):
+            with (
+                collector.space_check.set(collect.check_space),
+                self.assertRaises(collect.LowDisk),
+            ):
+                collector.finish_history(draft, baseline, {}, collector.fingerprint(draft))
+        self.assertEqual(self.saved(), self.before)
+        self.assertEqual(draft.read_bytes(), b"{}\n")
+
+    def setUp(self):
+        super().setUp()
+        self.venue.markets.pop(CIDS[3])
+        self.assertEqual(self.collect(), ("incomplete", None))
+        self.before = self.saved()
+        self.jobs.budget = (8, 1000)
+
+    def saved(self):
+        return {n: file_for(self.folder, n).read_bytes() for n in (*FILES, "meta")}
+
+    def test_cut_short(self):
+        self.check_stops("retry")
+
+    def test_refresh_cut_short(self):
+        self.venue.markets[CIDS[3]] = market(0.2, CIDS[3])
+        self.assertEqual(self.collect("retry"), ("complete", None))
+        self.before = self.saved()
+        self.check_stops("refresh")
+
+    def check_stops(self, action):
+        # The phone's time and request budgets never admit desktop Refresh.
+        causes = (
+            ("stop", "network")
+            if action == "refresh"
+            else ("stop", "requests", "time", "network")
+        )
+        for cause in causes:
+            with self.subTest(cause=cause):
+                if action == "refresh" and saved_state(self.folder) != "refresh":
+                    self.assertEqual(self.collect("retry"), ("complete", None))
+                budget = (
+                    None
+                    if cause == "stop" or action == "refresh"
+                    else collect.PhoneBudget(time.monotonic() + 900)
+                )
+                pages = 0
+                real = self.venue.request
+
+                def wire(url, body=None, timeout=10, **kw):
+                    nonlocal pages
+                    if "/positions" in url and "CLOSED" not in url:
+                        pages += 1
+                        if pages == 2:
+                            if cause == "requests":
+                                self.jobs.job.requests = 2000
+                            elif cause == "time":
+                                budget.until = 0
+                            elif cause == "stop":
+                                self.jobs.stop()
+                        if pages >= 3 and cause == "network":
+                            raise ValueError("offline fixture")
+                    return real(url, body, timeout)
+
+                with patch.object(self.venue, "request", side_effect=wire):
+                    self.jobs.start(ADDRESS, action, budget=budget)
+                    state, problem = self.finish()
+                self.assertGreaterEqual(pages, 2)
+                self.assertEqual(
+                    state,
+                    {"requests": "paused", "time": "paused", "network": "failed"}.get(
+                        cause, "stopped"
+                    ),
+                )
+                if action == "retry":
+                    self.assertEqual(self.saved(), self.before)
+                else:
+                    for key in collector.SNAPSHOTS:
+                        self.assertEqual(self.saved()[key], self.before[key])
+                        if key == "markets":
+                            self.assertTrue(read(self.folder, "meta")[key]["estimated"])
+                        else:
+                            self.assertTrue(read(self.folder, "meta")[key]["earlier_whole"])
+                            self.assertFalse(read(self.folder, "meta")[key]["complete"])
+
+    def test_partial_then_missing(self):
+        home = self.home / "second"
+        source = venue()
+        source.markets.pop(CIDS[3])
+        interrupt(source.client, "positions", at=3)
+        with self.assertRaises(OSError):
+            collector.collect(home, ADDRESS, source.client, 8)
+        root = directory(home, ADDRESS)
+        self.assertEqual(len(read(root, "positions")), 16)
+        source.faults.clear()
+        result = collector.collect(home, ADDRESS, source.client, 8)
+        self.assertFalse(result["complete"])
+        self.assertEqual(len(read(root, "positions")), 27)
+        self.assertEqual(len(read(root, "closed_positions")), 3)
+        self.assertEqual(read(root, "meta")["positions"], result["positions"])
+
+    def test_partial_series(self):
+        home = self.home / "partial"
+        folder = directory(home, ADDRESS)
+        source = venue()
+        for size, pages, expected in (
+            (8, 2, 16),
+            (8, 1, 16),
+            (10, 2, 20),
+            (10, 2, 20),
+            (10, 5, 27),
+        ):
+            with patch.object(collector, "SNAPSHOT_PAGE_LIMIT", pages):
+                receipt = collector.collect(home, ADDRESS, source.client, size)
+            self.assertEqual(len(read(folder, "positions")), expected)
+            self.assertEqual(receipt["positions"]["count"], expected)
+            self.assertEqual(receipt["positions"]["complete"], expected == 27)
+            if size == 8 and pages == 1:
+                self.assertFalse(receipt["positions"]["earlier_whole"])
+                source.books["OPEN"].popitem()
+                source.put(position(600, 1, condition_id=CIDS[5]))
+            if size == 10:
+                self.assertIn("600", [row["token_id"] for row in read(folder, "positions")])
+
+    def test_section_isolation(self):
+        for section in ("combo_activity", "positions", "closed_positions", "events"):
+            for initial in ("partial", "complete"):
+                with self.subTest(section=section, initial=initial):
+                    home = self.home / section / initial
+                    source = venue()
+                    if initial == "partial":
+                        interrupt(source.client, "positions", at=2)
+                        with self.assertRaises(OSError):
+                            collector.collect(home, ADDRESS, source.client, 8)
+                        source.faults.clear()
+                    else:
+                        self.assertTrue(
+                            collector.collect(home, ADDRESS, source.client, 8)["complete"]
+                        )
+                    folder = directory(home, ADDRESS)
+                    before = read(folder, section, [])
+                    if section == "combo_activity":
+                        source.combos[section] = [
+                            dict(
+                                id="bad-1_0",
+                                block_number=5,
+                                combo_position_id="1",
+                                proxy_wallet=ADDRESS,
+                            )
+                        ]
+                    elif section != "events":
+                        source.put(
+                            position("", 2),
+                            status="CLOSED" if section == "closed_positions" else "OPEN",
+                        )
+                    for i in range(3):
+                        other = "closed_positions" if section == "positions" else "positions"
+                        source.put(
+                            position(500 + i, 200 + i, condition_id=CIDS[5]),
+                            status="CLOSED" if other == "closed_positions" else "OPEN",
+                        )
+                        with patch.object(
+                            collector, "EVENT_LIMIT", 0 if section == "events" else 1000
+                        ):
+                            result = collector.collect(home, ADDRESS, source.client, 8)
+                        self.assertFalse(result["complete"])
+                        self.assertEqual(
+                            result[section]["reason"],
+                            "event_limit" if section == "events" else "invalid_snapshot_row",
+                        )
+                        self.assertEqual(
+                            len(read(folder, other)),
+                            (3 if other == "closed_positions" else 27) + i + 1,
+                        )
+                        if initial == "complete":
+                            self.assertTrue(result[section]["earlier_whole"])
+                            self.assertEqual(read(folder, section), before)
+                            report = verify(home, ADDRESS)
+                            self.assertFalse(report["coverage"][section]["complete"])
+                            self.assertEqual(report["coverage"][section]["count"], 0)
+                            self.assertIn(
+                                "earlier_snapshot", {v["reason"] for v in report["reasons"]}
+                            )
+                            if section == "positions":
+                                self.assertIn(CIDS[28], result["markets"]["estimated"])
+                    self.assertTrue(
+                        collector.collect(home, ADDRESS, venue().client, 8)["complete"]
+                    )
+
+    @unittest.skipUnless(os.name == "nt", "Windows file sharing")
+    def test_held_replacement(self):
+        with file_for(self.folder, "trades").open("rb"):
+            self.assertTrue(
+                collector.collect(self.home, ADDRESS, venue().client, 8)["complete"]
+            )
+        self.before = self.saved()
+        for name in ("positions", "markets", "meta"):
+            source = venue()
+            with file_for(self.folder, name).open("rb"), self.assertRaises(PermissionError):
+                collector.collect(self.home, ADDRESS, source.client, 8)
+            self.assertFalse(source.calls)
+            self.assertEqual(self.saved(), self.before)
+        self.assertTrue(collector.collect(self.home, ADDRESS, venue().client, 8)["complete"])
+
+    def test_stage_marker_survives_cleanup_interruption(self):
+        unlink = Path.unlink
+
+        def fail(path, *args, **kwargs):
+            if path.name == "positions.json":
+                raise PermissionError("in use")
+            return unlink(path, *args, **kwargs)
+
+        with patch.object(Path, "unlink", fail), collector.retry_stage(self.folder) as work:
+            (work / "positions.json").write_bytes(b"[]")
+        self.assertTrue((work / ".stage-owner").exists())
+        collector.reclaim_stages(self.folder)
+        self.assertFalse(work.exists())
+
+    def test_only_marked_stages_reclaimed(self):
+        for name in ("abandoned", "unknown", "other", "foreign"):
+            stage = self.folder / (".pw-retry-" + name)
+            (stage / "old").mkdir(parents=True)
+            (stage / "old" / "meta.json").write_bytes(b"old")
+            (stage / ".stage-write-a0bcde_1").write_bytes(b"partial")
+            if name != "unknown":
+                owner = stage.name if name != "foreign" else "mismatch"
+                (stage / ".stage-owner").write_bytes(("polywitness-retry-v1/" + owner).encode())
+            if name == "other":
+                (stage / "other.txt").write_bytes(b"other")
+        self.assertTrue(collector.collect(self.home, ADDRESS, venue().client, 8)["complete"])
+        self.assertFalse((self.folder / ".pw-retry-abandoned").exists())
+        for name in ("unknown", "other", "foreign"):
+            self.assertTrue(
+                (self.folder / (".pw-retry-" + name) / "old" / "meta.json").exists()
+            )
+
+    def test_held_repair_history(self):
+        self.assertTrue(collector.collect(self.home, ADDRESS, venue().client, 8)["complete"])
+        file_for(self.folder, "positions").write_bytes(b"[]\n")
+        receipt = self.folder / "meta.json"
+        before = receipt.read_bytes()
+        for stop, history in enumerate(("activity.jsonl", "trades.jsonl"), 1):
+            checks = []
+            source = venue()
+
+            def held(paths):
+                if self.folder / history in paths:
+                    checks.append(len(source.calls))
+                    if len(checks) == stop:
+                        raise PermissionError("history held")
+
+            with patch.object(collector, "check_replaceable", held):
+                result = collector.collect(self.home, ADDRESS, source.client, 8)
+            self.assertEqual(result.get("reason"), "recovery_failed")
+            self.assertEqual(receipt.read_bytes(), before)
+            self.assertEqual(bool(source.calls), stop == 2)
+        self.assertTrue(collector.collect(self.home, ADDRESS, venue().client, 8)["complete"])
+
+    def test_plain_previous(self):
+        (self.folder / ".retry-previous").write_bytes(b"stray")
+        self.assertEqual(collect.saved_state(self.folder), "rebuild")
+        self.assertTrue(collector.collect(self.home, ADDRESS, venue().client, 8)["complete"])
+        self.assertEqual(
+            [p.read_bytes() for p in self.folder.glob("recovery/*/previous")], [b"stray"]
+        )
+
+    def test_marker_failure(self):
+        original = Path.open
+
+        def fail(path, *args, **kwargs):
+            if path.name == ".stage-owner":
+                raise OSError("no space")
+            return original(path, *args, **kwargs)
+
+        with patch.object(Path, "open", fail), self.assertRaises(OSError):
+            with collector.retry_stage(self.folder):
+                self.fail("unmarked stage")
+        self.assertFalse(list(self.folder.glob(".pw-retry-*")))
+
+    def test_held_restore(self):
+        self.cut_retry()
+        target = self.folder / "positions.json"
+        target.write_bytes(b"later")
+
+        def held(paths):
+            if target in paths:
+                raise PermissionError("in use")
+
+        with (
+            patch.object(collector, "check_replaceable", held),
+            self.assertRaises(PermissionError),
+        ):
+            collector.restore_retry(self.folder)
+        self.assertFalse(list(self.folder.glob("recovery/*/positions.json")))
+        self.assertEqual(target.read_bytes(), b"later")
+        collector.restore_retry(self.folder)
+        self.assertEqual(
+            [p.read_bytes() for p in self.folder.glob("recovery/*/positions.json")], [b"later"]
+        )
+
+    def test_damaged_draft(self):
+        file_for(self.folder, "positions").write_bytes(b"[]\n")
+        archive = self.folder / "recovery"
+        previous = archive / "draft" / ".retry-previous"
+        previous.mkdir(parents=True)
+        (previous / "plan.json").write_bytes(b"damaged")
+        self.assertTrue(collector.collect(self.home, ADDRESS, venue().client, 8)["complete"])
+        self.assertEqual(
+            [p.read_bytes() for p in archive.glob("*/.retry-previous/plan.json")], [b"damaged"]
+        )
+        self.assertFalse(previous.exists())
+
+    def test_draft_restart(self):
+        self.assertTrue(collector.collect(self.home, ADDRESS, venue().client, 8)["complete"])
+        file_for(self.folder, "positions").write_bytes(b"[]\n")
+        source = venue()
+        interrupt(source.client, "closed_positions")
+        self.assertEqual(
+            collector.collect(self.home, ADDRESS, source.client, 8)["reason"], "recovery_failed"
+        )
+        draft = self.folder / "recovery" / "draft"
+        replace = Path.replace
+
+        def fail(path, target):
+            if target == draft / "positions.json" and (draft / ".retry-previous").exists():
+                raise PermissionError("file in use")
+            return replace(path, target)
+
+        with patch.object(Path, "replace", fail):
+            self.assertEqual(
+                collector.collect(self.home, ADDRESS, venue().client, 8)["reason"],
+                "recovery_failed",
+            )
+        self.assertTrue((draft / ".retry-previous").exists())
+        resumed = venue()
+        self.assertTrue(collector.collect(self.home, ADDRESS, resumed.client, 8)["complete"])
+        self.assertFalse(any(name in collector.HISTORIES for name, _ in resumed.calls))
+        self.assertFalse((draft / ".retry-previous").exists())
+
+    def test_history_capped(self):
+        from polywitness.wallet.verify import read_snapshot
+
+        for route in collector.HISTORIES:
+            home = self.home / route
+            source = venue()
+            self.assertTrue(collector.collect(home, ADDRESS, source.client)["complete"])
+            source.add(*(buy(100 + i, CIDS[0]) for i in range(20)), route=route)
+            receipt = collector.collect(home, ADDRESS, source.client, 12, 1)
+            self.assertFalse(receipt[route]["complete"])
+            report = verify(home, ADDRESS)
+            self.assertFalse(report["coverage"]["positions"]["complete"])
+            self.assertEqual(report["coverage"]["positions"]["count"], 0)
+            self.assertEqual(read_snapshot(directory(home, ADDRESS))[2]["positions"], [])
+            self.assertFalse(report["cash_by_market"]["balances_differ"])
+
+    def test_interrupted_history_then_positions(self):
+        self.assertTrue(collector.collect(self.home, ADDRESS, venue().client, 8)["complete"])
+        before = self.saved()
+        for endpoint, page in (("activity", 2), ("positions", 3)):
+            source = venue()
+            interrupt(source.client, endpoint, at=page)
+            with self.assertRaises(OSError):
+                collector.collect(self.home, ADDRESS, source.client, 4)
+            self.assertEqual(self.saved()["positions"], before["positions"])
+            self.assertTrue(
+                collector.checkpoint_data(self.folder)["positions"].get("earlier_whole")
+            )
+
+    def test_only_complete_replacement(self):
+        smaller = venue()
+        smaller.books["OPEN"].popitem()
+        missing = smaller.markets.pop(CIDS[4])
+        result = collector.collect(self.home, ADDRESS, smaller.client, 8)
+        self.assertFalse(result["complete"])
+        self.assertEqual(len(read(self.folder, "positions")), 26)
+        self.assertIn(CIDS[4], result["markets"]["estimated"])
+        for key in FILES:
+            self.assertEqual(read(self.folder, "meta")[key], result[key])
+        saved = self.saved()
+        with patch.object(collector, "SNAPSHOT_PAGE_LIMIT", 1):
+            kept = collector.collect(self.home, ADDRESS, smaller.client, 8)
+        self.assertEqual(kept.get("reason"), "snapshot_kept")
+        self.assertEqual(self.saved()["positions"], saved["positions"])
+        self.assertEqual(kept["positions"]["reason"], "snapshot_page_limit")
+        self.assertFalse(kept["positions"]["complete"])
+        smaller.markets[CIDS[4]] = missing
+        self.assertTrue(collector.collect(self.home, ADDRESS, smaller.client, 8)["complete"])
+        self.assertEqual(len(read(self.folder, "positions")), 26)
+        self.assertTrue(collector.checkpoint_data(self.folder)["complete"])
+
+    def test_publication_cut_points(self):
+        replace = Path.replace
+        small = venue()
+        small.books["OPEN"].popitem()
+        for fail in (*collector.SNAPSHOTS, "meta"):
+            with self.subTest(fail=fail):
+
+                def interrupt(path, target):
+                    result = replace(path, target)
+                    if target == self.folder / (fail + ".json"):
+                        raise OSError("simulated interrupted publication")
+                    return result
+
+                with patch.object(Path, "replace", interrupt), self.assertRaises(OSError):
+                    collector.collect(self.home, ADDRESS, small.client, 8)
+                self.assertEqual(self.saved(), self.before)
+                self.assertEqual(saved_state(self.folder), "retry")
+                self.assertIsNotNone(collector.checkpoint_data(self.folder))
+                collector.restore_retry(self.folder)
+                self.assertEqual(self.saved(), self.before)
+        self.assertTrue(collector.collect(self.home, ADDRESS, small.client, 8)["complete"])
+        self.assertEqual(len(read(self.folder, "positions")), 26)
+
+    def test_disk_failure(self):
+        original = collector.save
+        for failed in (*collector.SNAPSHOTS, "meta", "plan"):
+            with self.subTest(failed=failed):
+
+                def save(root, name, data):
+                    if name == failed:
+                        raise OSError("disk full")
+                    return original(root, name, data)
+
+                with patch.object(collector, "save", save), self.assertRaises(OSError):
+                    collector.collect(self.home, ADDRESS, venue().client, 8)
+                self.assertEqual(self.saved(), self.before)
+
+    def cut_retry(self):
+        replace = Path.replace
+
+        def interrupt(path, target):
+            result = replace(path, target)
+            if target == self.folder / "positions.json":
+                raise OSError("interrupted publication")
+            return result
+
+        with patch.object(Path, "replace", interrupt), self.assertRaises(OSError):
+            collector.collect(self.home, ADDRESS, venue().client, 8)
+
+    def test_recovery_preserves_a_later_edit(self):
+        self.cut_retry()
+        path = self.folder / "positions.json"
+        path.write_bytes(b"[]")
+        self.assertTrue(collector.collect(self.home, ADDRESS, venue().client, 8)["complete"])
+        self.assertEqual(len(read(self.folder, "positions")), 27)
+        self.assertIn(
+            b"[]", [p.read_bytes() for p in self.folder.glob("recovery/*/positions.json")]
+        )
+
+    def test_damaged_backup(self):
+        self.cut_retry()
+        (self.folder / ".retry-previous" / "positions.json").write_bytes(b"broken")
+        self.assertTrue(collector.collect(self.home, ADDRESS, venue().client, 8)["complete"])
+        self.assertIn(
+            b"broken",
+            [p.read_bytes() for p in self.folder.glob("recovery/*/previous/positions.json")],
+        )
+
+    def test_recovery_keeps_newer_checkpoint(self):
+        self.cut_retry()
+        other = self.home / "newer"
+        v = venue()
+        v.books["OPEN"].popitem()
+        collector.collect(other, ADDRESS, v.client, 8)
+        for path in collector.local_files(directory(other, ADDRESS)):
+            (self.folder / path.name).write_bytes(path.read_bytes())
+        collector.restore_retry(self.folder)
+        self.assertEqual(len(read(self.folder, "positions")), 26)
+        self.assertTrue(collector.checkpoint_data(self.folder)["complete"])
+        self.assertTrue(list(self.folder.glob("recovery/*/previous/plan.json")))
+
+
 class Outcomes(Case):
+    def test_failed_atomic_write(self):
+        from polywitness.tape import analyze
+
+        target = self.home / "recording"
+        target.parent.mkdir(exist_ok=True)
+        target.write_bytes(b"previous")
+        real = tempfile.NamedTemporaryFile
+
+        def broken(*a, **kw):
+            f = real(*a, **kw)
+
+            def write(data):
+                raise OSError("write failure")
+
+            f.write = write
+            return f
+
+        with patch.object(tempfile, "NamedTemporaryFile", broken):
+            with self.assertRaisesRegex(OSError, "write failure"):
+                analyze.atomic(target, b"replacement")
+            self.assertEqual(list(self.home.iterdir()), [target])
+            with patch.object(Path, "unlink", side_effect=PermissionError("cleanup failure")):
+                with self.assertRaisesRegex(OSError, "write failure"):
+                    analyze.atomic(target, b"replacement")
+        self.assertEqual(target.read_bytes(), b"previous")
+
     def test_complete(self):
         self.assertEqual(saved_state(self.folder), "new")
         self.assertEqual(self.collect(), ("complete", None))

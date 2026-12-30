@@ -546,6 +546,7 @@ class Snapshots(unittest.TestCase):
         with patch("polywitness.wallet.verify.read", refresh):
             report = verify(self.home, ADDRESS)
         self.assertEqual(len(markers), 4)
+        self.assertTrue(markers[0])
         self.assertNotEqual(markers[0], markers[1])
         self.assertEqual(markers[1:], [markers[1]] * 3)
         self.assertIsNone(report["generation"])
@@ -944,13 +945,13 @@ class Snapshots(unittest.TestCase):
         for name in ("positions", "closed_positions", "markets"):
             with self.subTest(name=name), tempfile.TemporaryDirectory() as home:
 
-                def edit(root, meta):
+                def edit(root, meta, histories=None):
                     path = root / (name + ".json")
                     data = path.read_bytes()
                     path.write_bytes(
                         data.replace(b"0.2", b"0.9") if b"0.2" in data else data + b" "
                     )
-                    original(root, meta)
+                    original(root, meta, histories)
 
                 with patch.object(collector, "publish", edit):
                     result = collect(home, ADDRESS, account())

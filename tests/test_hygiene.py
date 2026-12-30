@@ -53,7 +53,12 @@ PHONE_FETCH = "return fetch(path, {method: 'POST', ...options});"
 
 
 def git(*args, data=None):
-    return subprocess.check_output(["git", *args], cwd=ROOT, input=data, creationflags=FLAGS)
+    # On Windows, restoring patch.dict(os.environ, ...) can remove empty
+    # values from the native process environment. Git needs them, including
+    # deliberately empty GIT_CONFIG_VALUE entries. Pass the full mapping.
+    return subprocess.check_output(
+        ["git", *args], cwd=ROOT, input=data, creationflags=FLAGS, env=os.environ.copy()
+    )
 
 
 def entries():
@@ -159,6 +164,19 @@ def scan(release=False):
 
 
 class Hygiene(unittest.TestCase):
+    @unittest.skipUnless((ROOT / ".git").exists(), "source export")
+    def test_git_keeps_explicit_empty_overrides(self):
+        from unittest.mock import patch
+
+        index = int(os.environ.get("GIT_CONFIG_COUNT", "0"))
+        values = {
+            "GIT_CONFIG_COUNT": str(index + 1),
+            f"GIT_CONFIG_KEY_{index}": "test.empty",
+            f"GIT_CONFIG_VALUE_{index}": "",
+        }
+        with patch.dict(os.environ, values):
+            self.assertEqual(git("config", "--get", "test.empty").strip(), b"")
+
     def test_era_once(self):
         self.assertEqual(
             sum(

@@ -218,7 +218,7 @@ class ReplySize(unittest.TestCase):
 
     LIMIT = 100
 
-    def reply(self, data):
+    def reply(self, data, **options):
         def answer():
             peer, _ = listener.accept()
             with peer:
@@ -236,7 +236,7 @@ class ReplySize(unittest.TestCase):
             try:
                 with patch("polywitness.http.MAX_REPLY", self.LIMIT):
                     port = listener.getsockname()[1]
-                    return Urllib().request(f"http://127.0.0.1:{port}/", timeout=5)
+                    return Urllib().request(f"http://127.0.0.1:{port}/", timeout=5, **options)
             finally:
                 thread.join(5)
 
@@ -277,6 +277,22 @@ class ReplySize(unittest.TestCase):
         except (ReplyTooLarge, OSError) as exc:
             refused = type(exc)
         self.assertIs(refused, ReplyTooLarge)
+
+    def test_paired_body_charges(self):
+        charges = []
+        for data in self.replies(80).values():
+            charges.clear()
+            self.reply(data, limit=80, charge=charges.append)
+            self.assertEqual(sum(charges), 80)
+        for kind, data in self.replies(81).items():
+            charges.clear()
+            with self.assertRaises(ReplyTooLarge):
+                self.reply(data, limit=80, charge=charges.append)
+            self.assertEqual(sum(charges), 0 if kind == "length" else 81)
+        charges.clear()
+        with self.assertRaises(OSError):
+            self.reply(self.replies(80)["length"][:-5], limit=80, charge=charges.append)
+        self.assertEqual(sum(charges), 75)
 
     def test_small_reads(self):
         # A read reserves the whole size it is asked for.

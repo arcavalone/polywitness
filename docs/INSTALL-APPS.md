@@ -1,5 +1,33 @@
 # Polywitness apps
 
+## Optional Insights preview
+
+Only a preview build includes these launchers. With the usual desktop app closed, open
+`Insights demo.cmd` for the two sample wallets and a short synthetic order book.
+Close the terminal to stop the preview. It uses separate browser storage for samples.
+
+For the workspace sample, try `Insights workspace demo.cmd`. Choose **Replay five sample
+orders**, then **Run portfolio**. Compare the results at three order sizes. In
+**Library → Research workspace** try the sample Desktop watch and Sync. Closing the
+terminal stops checks. Restarting always leaves them paused.
+
+`Insights.cmd` starts the public version. Looking up a wallet sends its public address
+to the selected service. Wallet monitor can refresh a wallet while the app is open.
+Desktop watch requires a separate opt-in. Start `Polywitness.exe --insights --workspace`
+to enable local sync. Add `--allow-watch` only if you intend to check public addresses
+from this computer while the browser is closed. Select the rules and start the checks
+in the app. Notices stay in the local inbox. No remote push service is involved.
+Workspace data and exports are unencrypted. Keep them private. The computer's research
+folder and the browser's library are separate. Clearing one leaves the other in place.
+For a recorded book, start the preview from the extracted directory with
+`Polywitness.exe --insights --recording "path to an existing recording"`.
+It reads that directory without starting a recorder or building an index.
+
+The standard dashboard and the pip installation do not include these screens.
+The experimental phone client is a separate build. On a phone, try a sample or paste
+a snapshot or history export. Use **Transfer** to exchange a reviewed copy of notes,
+wallet references and starred markets. The phone cannot access recording directories.
+
 ## Windows quick start
 
 Extract the entire ZIP into a new folder. The Windows build is unsigned,

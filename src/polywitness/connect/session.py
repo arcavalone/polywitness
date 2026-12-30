@@ -57,10 +57,13 @@ class Session:
         if self.phone and self.phone.rp != rp:
             raise ValueError("Different paired host. Use --forget before pairing again.")
         self.ended = False
+        self.unlock_number = 0
+        self.on_end = None
         self.secret = secrets.token_bytes()
         self.used = {}
         self.views = {}
         self.calls = deque()
+        self.stops = deque()
         self.logins = deque()
         self.token = self.code = self.registration = self.match = self.candidate = None
         self.pair_until = 0
@@ -86,6 +89,9 @@ class Session:
             self._cancel_pair()
             self.secret = None
             self.used.clear()
+            if self.on_end:
+                self.on_end()
+                self.on_end = None
 
     def tick(self):
         with self.lock:
@@ -214,6 +220,7 @@ class Session:
         self.used[challenge] = deadline
         self._drop()
         self.token = secrets.token_urlsafe()
+        self.unlock_number += 1
         self.last = self.beat = t
         self.expires = t + 1800
         return self.token
@@ -243,15 +250,27 @@ class Session:
         self.beat = self.now()
 
     @locked
-    def begin(self, token):
+    def begin(self, token, *, polling=False, stop=False):
         self._check(token)
-        if len(self.views) >= 2:
-            raise Denied(429)
-        self._limit(self.calls, 60)
-        self.last = self.now()
+        if stop:
+            self._limit(self.stops, 6)
+        else:
+            if len(self.views) >= 2:
+                raise Denied(429)
+            self._limit(self.calls, 60)
+        now = self.now()
+        if not polling:
+            self.last = now
         ticket = secrets.token_urlsafe()
-        self.views[ticket] = min(self.last + 10, self.until, self.expires)
+        self.views[ticket] = min(now + 10, self.until, self.expires)
         return ticket, self.views[ticket]
+
+    @locked
+    def commit(self, ticket, action):
+        """Order a short mutation against revocation, after slow file checks."""
+        if self.views.get(ticket, 0) <= self.now():
+            raise Denied(503)
+        action()
 
     @locked
     def finish(self, ticket):

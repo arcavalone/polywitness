@@ -72,17 +72,28 @@ class Collection(unittest.TestCase):
         self.assertEqual(result["events"].get("reason"), "event_limit")
         self.assertEqual(self.fake.counts["events"], 0)
         self.assertEqual(read(self.root, "events"), {})
-        result = self.walk()
+        collect_events = collector.collect_events
+
+        def check_gaps(root, slugs, client, meta):
+            collect_events(root, slugs, client, meta)
+            self.assertFalse(meta["events"]["complete"])
+            self.assertEqual(meta["events"]["missing"], ["a", "z"])
+
+        with patch.object(collector, "collect_events", check_gaps):
+            result = self.walk()
         self.assertFalse(result["complete"])
         self.assertEqual(result["events"].get("missing"), ["a", "z"])
         self.assertTrue(result["markets"]["complete"])
+        prior = read(self.root, "meta")
+        self.assertEqual(prior["events"], result["events"])
+        self.assertEqual(prior["events"]["missing"], ["a", "z"])
+        self.assertEqual(prior["events"]["sha256"], collector.signature(b"{}\n")["sha256"])
         self.fake.events = {s: dict(slug=s, markets=[]) for s in ("a", "z")}
         interrupt(self.client, "events", at=4)
         with self.assertRaises(OSError):
             self.walk()
-        self.assertEqual(
-            read(self.root, "meta")["events"], dict(pages=0, count=0, complete=False)
-        )
+        self.assertEqual(read(self.root, "meta"), prior)
+        self.assertEqual(read(self.root, "events"), {})
         self.assertIsNotNone(collector.checkpoint_data(self.root))
         self.fake.calls.clear()
         for i in (1, 2):
@@ -1131,7 +1142,18 @@ class Collection(unittest.TestCase):
                                 pending.write_bytes(body.replace(old, new, 1))
                         return result
 
-                    with patch.object(collector, "save", edit_after_check):
+                    replace = Path.replace
+
+                    def checked_only(path, target):
+                        self.assertNotEqual(
+                            target, baseline, "a changed draft reached promotion"
+                        )
+                        return replace(path, target)
+
+                    with (
+                        patch.object(collector, "save", edit_after_check),
+                        patch.object(Path, "replace", checked_only),
+                    ):
                         try:
                             refreshed = collect(home, ADDRESS, venue.client)
                         except FileNotFoundError:
@@ -1154,6 +1176,7 @@ class Collection(unittest.TestCase):
 
         def edit_during_replace(path, target):
             if target == baseline:
+                self.assertNotEqual(path, pending, "cannot publish the mutable draft")
                 pending.write_bytes(
                     pending.read_bytes().replace(b'"usdc_size": 1', b'"usdc_size": 9', 1)
                 )

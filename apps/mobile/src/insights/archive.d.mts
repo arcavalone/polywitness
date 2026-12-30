@@ -1,0 +1,17 @@
+type Level=[string,string];
+export type Instrument={key:string;market:string;asset:string|null;outcome:string|null};
+export type Depth={key:string;at:number;state:'ok';bids:Level[];asks:Level[];
+  feeRate?:string;minShares?:string}&({journal?:false;receivedUs:number;sourceUs:number;maxAgeMs:number}|{journal:true});
+export type HistoryPoint=Depth|{key:string;at:number;state:'gap';reason:string};
+export type Order={id:string;key:string;t:number;side:'buy'|'sell';shares:string;price?:string};
+type Quotes={market:string;total:number;usable:number;first:number;last:number;examples:[number,string,string][];prints?:number;outcome?:'U'|'D';outside?:number};
+export type History={format:'pw-history/1';source:string;quotes?:Quotes;delayMs?:number;
+  settlements?:{key:string;t:number;payout:'0'|'1'}[];
+  instruments:Instrument[];points:HistoryPoint[];orders:Order[]};
+export type Coverage={source:string;first:number;last:number;instruments:number;requested:number;
+  clean:number;identified:number;gaps:Record<string,number>;orders:number;coveredOrders:number;
+  ordersAt500Ms:number|null;worstAgeMs:number|null;quotes:Quotes|null;scope:string};
+export function sampleHistory():string;
+export function laterSample():string;
+export function readHistory(text:string):History;
+export function inspectHistory(history:History):Coverage;

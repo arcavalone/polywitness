@@ -6,6 +6,41 @@ import time
 from contextlib import contextmanager, suppress
 
 
+def check_replaceable(paths):
+    """Check existing Windows sharing conflicts before spending venue requests."""
+    if os.name != "nt":
+        return
+    import ctypes
+    from ctypes import wintypes
+
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel.CreateFileW.argtypes = (
+        wintypes.LPCWSTR,
+        wintypes.DWORD,
+        wintypes.DWORD,
+        wintypes.LPVOID,
+        wintypes.DWORD,
+        wintypes.DWORD,
+        wintypes.HANDLE,
+    )
+    kernel.CreateFileW.restype = wintypes.HANDLE
+    kernel.CloseHandle.argtypes = (wintypes.HANDLE,)
+    # Replacement requires DELETE access. Open existing files only, share
+    # all access and close immediately. This never sets delete-on-close.
+    until = time.perf_counter() + 0.5
+    for path in paths:
+        while True:
+            handle = kernel.CreateFileW(str(path), 0x10000, 7, None, 3, 0, None)
+            if handle != wintypes.HANDLE(-1).value:
+                kernel.CloseHandle(handle)
+                break
+            error = ctypes.get_last_error()
+            left = until - time.perf_counter()
+            if error != 32 or left <= 0:  # ERROR_SHARING_VIOLATION
+                raise ctypes.WinError(error)
+            time.sleep(min(left, 0.04))
+
+
 def alive(pid):
     if os.name == "nt":
         # os.kill(pid, 0) can terminate the target on Windows.

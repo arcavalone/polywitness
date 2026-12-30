@@ -182,17 +182,22 @@ class Follow(unittest.TestCase):
         self.same()
 
     def test_archive_move_reads_nothing(self):
+        def read_and_wait():
+            # A full reread can return the cached answer before counting rows.
+            self.last()
+            self.settle()
+
         for hour in range(3):
             append(segment(self.root, hour * HOUR), [mark(hour * HOUR)])
-        self.last()
+        read_and_wait()
         for hour in (0, 1):
             path = segment(self.root, hour * HOUR)
             target = self.root / "archive" / path.relative_to(self.root)
             target.parent.mkdir(parents=True)
             path.replace(target)
-        self.assertEqual(self.rows_read(self.last), 0)
+        self.assertEqual(self.rows_read(read_and_wait), 0)
         append(segment(self.root, 2 * HOUR), [mark(2 * HOUR + 1)])
-        self.assertEqual(self.rows_read(self.last), 1)
+        self.assertEqual(self.rows_read(read_and_wait), 1)
         self.same()
 
     def test_move_during_listing(self):

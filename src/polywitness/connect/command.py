@@ -132,9 +132,11 @@ def run_window(dashboard, session, serve, server, events=None):
             print("Pairing did not finish.", flush=True)
 
 
-def main(root, settings, minutes, forget, demo):
+def main(root, settings, minutes, forget, demo, *, recording=None, address=None):
     store = Store(root)
     try:
+        if (demo or forget) and (address is not None or recording is not None):
+            raise Problem("Use --demo and --forget without recording or collection options.")
         if forget:
             store.delete()
             print("Phone credential removed.")
@@ -145,6 +147,24 @@ def main(root, settings, minutes, forget, demo):
 
         if minutes not in (15, 60, 480):
             raise Problem("Choose 15 minutes, 1 hour or 8 hours.")
+        from ..wallet.normalize import normalize_address
+        from ..web.paired import RecordingView
+
+        if address is not None:
+            address = normalize_address(address)
+        replay = None
+        if recording is not None:
+            print(
+                "Checking five seconds of stability, the index and the full catalogue…",
+                flush=True,
+            )
+            try:
+                replay = RecordingView(recording, settings["tape"])
+            except OSError, ValueError:
+                print("Continuing without replay. Use a closed recording and enable its index.")
+                print(
+                    "Build it on this computer with polywitness tape index build --recording DIR"
+                )
         serve = Serve(Runner())
         origin = serve.inspect()
         session = Session(time.monotonic, minutes * 60, store, serve.rp, origin)
@@ -155,8 +175,18 @@ def main(root, settings, minutes, forget, demo):
                 demo=demo,
                 fee=settings["wallet"]["default_fee_rate"],
             )
-            server = adapter(dashboard, session, serve.host, origin)
-            run_window(dashboard, session, serve, server)
+            dashboard.paired.replay = replay
+            if address:
+                print(f"Phone can collect {address} once. Locking leaves it running.")
+                dashboard.paired.enable_collection(dashboard, address, settings["wallet"])
+                session.on_end = dashboard.audits.collections.stop
+            try:
+                server = adapter(dashboard, session, serve.host, origin)
+                run_window(dashboard, session, serve, server)
+            finally:
+                session.end()
+                if dashboard.audits.collections:
+                    dashboard.audits.collections.close()
     except ModuleNotFoundError as exc:
         if exc.name != "cryptography":
             raise

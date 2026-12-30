@@ -537,8 +537,8 @@ CASES = [
     code(
         "forgets when asked for the demo",
         "dispatch",
-        "args.forget, args.demo)",
-        "args.demo, args.forget)",
+        "args.forget, args.demo, **extras)",
+        "args.demo, args.forget, **extras)",
         "Command.test_flags",
         "polywitness.cli",
     ),

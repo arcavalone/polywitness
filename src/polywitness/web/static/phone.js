@@ -21,6 +21,7 @@
   let beats = 0, heard = 0, away = null, awayTimer = 0;
   let era = 0;  // Goes up when a session is over. A reply from an older one is ignored.
   let queue = [], flying = 0;
+  const tools = pairedTools(make);
 
   function send(path, data, key) {
     const headers = {'Content-Type': 'application/json', ...(key ? {'X-Polywitness-Session': key} : {})};
@@ -231,6 +232,7 @@
     ++era;
     flying = 0;
     queue = queue.filter(item => item.lasting);
+    tools.wipe();
     page.wipe();
     return old;
   }
@@ -284,7 +286,7 @@
     else if (Date.now() - heard >= beat) pulse();
   });
 
-  // Two calls at a time. The rest wait for their turn, and every call waits for a session.
+  // Two ordinary calls at a time. Stop has a separate allowance while unlocked.
   function pump() {
     while (token && flying < 2 && queue.length) call(queue.shift());
   }
@@ -294,6 +296,10 @@
     ++flying;
     try {
       response = await send('/call', item.data, used);
+      if (item.lasting && response.ok) {
+        const mode = await response.clone().json();
+        if (mine === era && item.view === view && page === overview) tools.show(mode.paired);
+      }
       const {reason} = response.ok ? {} : await refusal(response);
       if (mine === era && reason === 'ended') end();
       if (mine === era && reason === 'locked') lock('', false);
@@ -316,6 +322,7 @@
   function swap(outgoing, incoming, oldStyle, newStyle) {
     ++view;
     queue = [];
+    tools.wipe();
     page.wipe();
     for (const n of [...document.body.children]) {
       if (n !== gate && n !== lost && n.tagName !== 'SCRIPT') outgoing.append(n);
@@ -352,7 +359,12 @@
       // Only the page's own words go out, and the mode takes none.
       const params = path === 'mode' ? {} : Object.fromEntries(query);
       return new Promise((resolve, reject) => {
-        queue.push({view, data: {path: '/api/' + path, params, wallet: headers['X-Wallet'] || ''}, lasting: path === 'mode', resolve, reject});
+        const item = {view, data: {path: '/api/' + path, params, wallet: headers['X-Wallet'] || ''}, lasting: path === 'mode', resolve, reject};
+        if (path === 'paired/stop' && token) {
+          call(item);
+          return;
+        }
+        queue.push(item);
         pump();
       });
     },

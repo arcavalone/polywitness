@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.10.0
+
+### Saved wallets are safer
+
+- Fixed: stopping a **Retry** or a **Refresh** could leave fewer saved positions than before until a later run finished. A run that stops early now keeps the positions already saved.
+- When a run ends, each part of a wallet that was read in full replaces the saved one. A part that failed keeps its earlier complete copy, which the page mentions and the audit leaves out.
+- An interrupted save is put back on the next run. Files that cannot be used move to the wallet's `recovery` folder. None are deleted.
+- On Windows, a file held open by another program is noticed before a repair downloads anything.
+
+### More from your phone, if you allow it
+
+- `polywitness phone --recording DIR` shares one closed, indexed recording with the paired phone.
+- `polywitness phone --allow-collect ADDRESS` lets the phone start and stop one collection of that Polymarket wallet. Locking the phone leaves it running.
+- Without these options the phone can only read. They are not yet tested on a real phone.
+
+### Insights, an optional preview
+
+- Compare saved wallets, see which part of a change is unexplained and set local alerts for gains, losses or drawdowns.
+- Browse Polymarket traders and markets on request, and connect a trader's fills to a market.
+- Replay a trade or a portfolio against sample prices, a pasted snapshot or your own recording, with several sizes and delays.
+- An optional local workspace adds notes, wallet checks on the desktop and reviewed transfers between devices. Its files are not encrypted.
+- A separate local MCP server gives an AI assistant the same read-only research tools.
+- The preview is built from a source checkout. The Windows download and the dashboard installed by pip do not include it. The iPhone and Android client is experimental and is not in any app store.
+
 ## 0.9.0
 
 ### See it on your phone
