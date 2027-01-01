@@ -6,6 +6,7 @@ import tempfile
 import threading
 import time
 import unittest
+import warnings
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
@@ -33,6 +34,22 @@ def wait_for(condition, timeout=5):
         if time.monotonic() >= deadline:
             raise AssertionError("condition did not become true")
         time.sleep(0.01)
+
+
+def wait_for_builder(condition, timeout=5, *, launches=1):
+    """Allow for scheduling a new BELOW_NORMAL_PRIORITY_CLASS interpreter on Windows."""
+    if os.name != "nt":
+        return wait_for(condition, timeout)
+    # Match the repair/replay integration test's allowance for a background build.
+    # Only startup-dependent observations use this. After readiness the original
+    # stop, flush and replay deadlines still apply.
+    started = time.monotonic()
+    wait_for(condition, timeout=60 * launches)
+    elapsed = time.monotonic() - started
+    if elapsed > timeout:
+        warnings.warn(
+            f"Slow background builder startup or build ({elapsed:.1f}s)", stacklevel=2
+        )
 
 
 class IndexFixture(unittest.TestCase):
@@ -317,7 +334,7 @@ class AutomaticIndex(IndexFixture):
         with self.assertLogs("polywitness", "WARNING") as logs:
             writer.put(watermark(START))
             writer.put(watermark(later))
-            wait_for(lambda: writer.auto_index.status()["skipped"] == 1)
+            wait_for_builder(lambda: writer.auto_index.status()["skipped"] == 1)
             self.assertIn(
                 "free-space reserve", writer.auto_index.status()["last_build"]["reason"]
             )
@@ -329,7 +346,7 @@ class AutomaticIndex(IndexFixture):
                 wait_for(lambda: writer.auto_index.process is not None)
                 self.assertEqual(writer.auto_index.status()["built"], 0)
             writer.put(watermark(later + 2 * HOUR))
-            wait_for(lambda: writer.auto_index.status()["built"] == 2)
+            wait_for_builder(lambda: writer.auto_index.status()["built"] == 2, launches=2)
             self.assertIsNone(writer.error)
             self.assertIsNone(writer.overflow)
             self.assertEqual(
@@ -342,11 +359,11 @@ class AutomaticIndex(IndexFixture):
         writer = self.writer()
         writer.put(watermark(START))
         writer.put(watermark(START + HOUR))
-        wait_for(lambda: writer.auto_index.status()["built"] == 1)
+        wait_for_builder(lambda: writer.auto_index.status()["built"] == 1)
         index.remove(self.cache, [index.label(START)])
         writer.put(watermark(START + HOUR + 1))
         writer.put(watermark(START + 2 * HOUR))
-        wait_for(lambda: writer.auto_index.status()["built"] >= 2)
+        wait_for_builder(lambda: writer.auto_index.status()["built"] >= 2)
         self.assertEqual(list(index.inspect(self.cache)["hours"]), [index.label(START + HOUR)])
 
     def test_recorder_joins_its_builder_at_shutdown(self):
@@ -637,7 +654,7 @@ class BuilderProcess(unittest.TestCase):
         self.addCleanup(self.builder.stop)
         self.builder.submit(START)
         with self.assertLogs("polywitness", "WARNING") as logs:
-            wait_for(lambda: self.ready.exists() and self.ready.stat().st_size > 0)
+            wait_for_builder(lambda: self.ready.exists() and self.ready.stat().st_size > 0)
             priority, console = json.loads(self.ready.read_text())
             self.assertFalse(console)
             if os.name == "nt":
@@ -685,7 +702,7 @@ class BuilderProcess(unittest.TestCase):
 
     def test_parent_pipe_ends_running_child(self):
         process = auto_index.launch(self.builder.root, self.builder.cache, START, 0)
-        wait_for(lambda: self.ready.exists())
+        wait_for_builder(lambda: self.ready.exists())
         self.assertIsNone(process.poll())
         process.stdin.close()
         wait_for(lambda: process.poll() is not None)
@@ -700,7 +717,7 @@ class BuilderProcess(unittest.TestCase):
         try:
             writer.put(watermark(START))
             writer.put(watermark(START + HOUR))
-            wait_for(lambda: self.ready.exists())
+            wait_for_builder(lambda: self.ready.exists())
             path = recorder.segment(self.builder.root, START + HOUR)
             before = path.stat().st_size
             new = watermark(START + HOUR + 1)

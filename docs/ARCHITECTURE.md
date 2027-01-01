@@ -147,7 +147,24 @@ The overview page has its own routes with the same workers, deadline and X-Walle
 - A busy site gives HTTP 503 with reason `busy`. So does the dashboard's own request limit, with a message that says so. Extras and pictures exist for Polymarket only.
 - `/api/overview/picture` takes the random token that `/api/overview` returned for a picture on the listed host. The dashboard remembers at most 64 for ten minutes. It does not follow redirects, stops at 2 MiB and takes the image type from the first bytes. Anything else gives HTTP 404, and a missed request deadline gives HTTP 503.
 
-A desktop shell can subclass `Page` and set `manifest` to a plain path on the same server. Both pages then get one manifest link, and the policy gains `manifest-src 'self'`. Without it, neither changes. A server refuses to start with any other value.
+The local `/kalshi` page uses two GET routes. Both accept `demo=1` for synthetic replies.
+
+- `/api/kalshi/markets` accepts an optional `event` or `series` ticker and an optional
+  opaque `cursor`. One read of `/markets` requests 50 open markets, excluding combinations.
+- `/api/kalshi/market` requires `ticker`. It reads `/markets/{ticker}`, then
+  `/markets/{ticker}/orderbook` at depth 20, then `/markets/trades` for the same ticker
+  with a limit of 50. The three replies form one view. A failure stops the sequence.
+
+The server keeps no market data between requests. Amounts travel as decimal strings.
+For prices, `"none"` means there is no quote or last trade. A missing or unreadable value
+is `null`. The two routes share a budget of three immediate reads, replenished at one
+read every two seconds. On receipt of HTTP 429 headers, the Kalshi client pauses both
+routes without reading the body, even if the deadline has just passed. It uses the
+`Retry-After` delay or HTTP date, bounded to 1 through 86,400 seconds, or 60 seconds
+if missing or invalid. A shorter pause cannot shorten an existing one. Other callers
+keep the default cap of 900 seconds. The page never retries on its own.
+
+A desktop shell can subclass `Page` and set `manifest` to a plain path on the same server. Each page then gets one manifest link, and the policy gains `manifest-src 'self'`. Without it, neither changes. A server refuses to start with any other value.
 
 `polywitness phone` serves the wallet page to one paired phone through a separate loopback adapter. It needs Tailscale on both devices and is off unless started. Access is read only. A paired, unlocked phone can open any audit saved on this computer in a window started without `--demo`. The connection and saved audits were tried on an iPhone. Android is untested.
 

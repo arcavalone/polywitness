@@ -17,6 +17,8 @@ with subprocess.Popen(
             raise RuntimeError("Unexpected origin")
         for path in [
             "/overview",
+            "/kalshi",
+            "/api/kalshi/markets",
             "/",
             "/icon.png",
             "/polywitness.webmanifest",

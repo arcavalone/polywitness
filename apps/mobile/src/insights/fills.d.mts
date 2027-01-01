@@ -57,7 +57,10 @@ export interface FillResult {
 }
 
 export const demoRecording: readonly BookFrame[];
-export type Scenario=Pick<FillResult,'shares'|'filled'|'status'|'reason'|'vwap'|'fee'|'cash'|'bookMs'|'arrivalMs'>&{adverseUsd:string|null};
+export type Scenario=Pick<FillResult,'shares'|'filled'|'status'|'reason'|'vwap'|'fee'|'cash'|'bookMs'|'arrivalMs'>&{
+  adverseUsd:string|null;
+  match:'insufficient'|'no_reference'|'at_or_better'|'worse';
+};
 export function compareSizes(recording:readonly BookFrame[],request:FillRequest,reference?:Decimal|null):Scenario[];
 export function parseSnapshot(text: string): Snapshot;
 export function serializeSnapshot(book: BookFrame): string;

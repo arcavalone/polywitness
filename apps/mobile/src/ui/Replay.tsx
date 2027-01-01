@@ -13,24 +13,34 @@ import {short} from '../data/common';
 type Source='sample'|'recording'|'paste';
 type Result={book:Snapshot;fill:FillResult;source:Source;alias?:string};
 type Trial={delay:number;orders?:Scenario[];missing?:string};
+const matchText = {
+  insufficient: 'Could not fill the whole order',
+  no_reference: 'Full fill without a reference price',
+  at_or_better: 'Full fill at the reference price or better after fees',
+  worse: 'Full fill at a worse price after fees',
+};
 function displayPrice(value:string){
   if(!/\.\d{7}/.test(value))return cash(value);
   const rounded=Math.round(Number(value)*1000000)/1000000;
   return rounded===0&&Number(value)>0?'<$0.000001':'≈'+cash(String(rounded));
 }
-function Comparison({trials,reference,alias}:{trials:Trial[];reference?:string;alias?:string}){
+function Comparison({trials,reference,alias,pasted}:{trials:Trial[];reference?:string;alias?:string;pasted:boolean}){
   return <Panel>
-    <Subhead title="Could you match the trade?" detail={alias?'Recording · '+alias:'Synthetic order book'}/>
-    <T accessibilityLiveRegion="polite">{trials.filter(r=>r.orders).length} of {trials.length} arrival times have usable depth.</T>
-    <T small>Each delay uses the requested size and twice that size independently. Queue position and other traders’ reactions are unknown.</T>
+    <Subhead title={reference?'Could you match the trade?':'How much could fill?'}
+      detail={pasted?'Pasted snapshot · source unverified':alias?'Recording · '+alias:'Synthetic order book'}/>
+    {pasted?<T small>One snapshot shows only the arrival book. It cannot verify the earlier trade or intervening activity.</T>
+      :<T accessibilityLiveRegion="polite">{trials.filter(r=>r.orders).length} of {trials.length} arrival times have usable depth.</T>}
+    <T small>Each delay tests the requested size and twice that size separately. Missing depth leaves the outcome unknown. Queue position and other traders’ reactions are unknown.</T>
     {reference&&<T small>Extra cost compares filled shares with {cash(reference)} per share, including your assumed fee. Negative means a better price after fees.</T>}
     {trials.map(r=><View style={{gap:8}} key={r.delay}>
-      <Rule/><T style={s.strong}>{r.delay===0?'At the start':r.delay+' ms later'}</T>
+      <Rule/><T style={s.strong}>{r.delay===0?'At the start':r.delay>=1000?r.delay/1000+' s later':r.delay+' ms later'}</T>
+      {r.orders&&<T small selectable>Book at {pasted||alias?utc(r.orders[0].bookMs):r.orders[0].bookMs/1000+' s in sample'}</T>}
       {r.orders?r.orders.map(o=><View key={o.shares} style={{gap:4}}>
         <View style={{flexDirection:'row',justifyContent:'space-between',gap:6,flexWrap:'wrap'}}>
           <T tone="muted">{o.filled} of {o.shares} shares</T>
           <T style={s.strong} selectable>{o.vwap===null?'No fill':displayPrice(o.vwap)+' avg'}</T>
         </View>
+        <T>{matchText[o.match]}</T>
         {o.reason&&<T small>{o.reason==='limit'?'Price limit reached':'No more visible depth'}</T>}
         {o.vwap!==null&&<T small selectable>Cash after fees {cash(o.cash)}{o.adverseUsd!==null?' · Extra cost '+cash(o.adverseUsd):''}</T>}
       </View>):<T small>{r.missing}</T>}
@@ -146,6 +156,7 @@ function SingleTrade({tape,library,trade,clearTrade,top}:ReplayProps){
   const [text,paste]=useState('');
   const [result,save]=useState<Result>();
   const [trials,compare]=useState<Trial[]>();
+  const [horizon,setHorizon]=useState<'short'|'seconds'>('short');
   const initial=source==='sample'?demoRecording.find(frame=>frame.t===Number(time)):undefined;
   const quote=(direction==='buy'?initial?.asks:initial?.bids)?.[0]?.[0];
   const reference=source==='sample'?quote?.toString():direction===ref?.side?ref?.price:undefined;
@@ -197,10 +208,19 @@ function SingleTrade({tape,library,trade,clearTrade,top}:ReplayProps){
       const id=local?asset:pasted?.asset??'1';
       if(local&&(!catalog||!chosen))throw Error('Load the outcomes and select one first.');
       if(job==='compare'){
-        if(fixed||local&&!selection)throw Error('Choose a named recording or the sample.');
+        if(pasted){
+          const orders=compareSizes([pasted],{asset:id,t,delayMs,side:direction,shares:size.trim(),
+            limit:bound.trim(),feeBps:fee.trim()},reference);
+          compare([{delay:delayMs,orders}]);
+          Keyboard.dismiss();
+          top();
+          return;
+        }
+        if(local&&!selection)throw Error('Choose a named recording or the sample.');
         if(!local)selectBook(demoRecording,id,t);
         const rows:Trial[]=[];
-        for(const ms of [...new Set([0,500,1000,1500,delayMs])].sort((a,b)=>a-b)){
+        const delays=horizon==='seconds'?[0,1000,5000,30000]:[0,500,1000,1500];
+        for(const ms of [...new Set([...delays,delayMs])].sort((a,b)=>a-b)){
           let frames;
           try{
             if(local){
@@ -310,7 +330,13 @@ function SingleTrade({tape,library,trade,clearTrade,top}:ReplayProps){
     </View>
     <T small>100 basis points equal 1% of the fill. Actual fees vary by market. Zero excludes fees and can overstate proceeds.</T>
     <Action label="Simulate fill" disabled={!!status||(local&&!chosen)} onPress={()=>void task('run')}/>
-    {!fixed&&(!local||library)&&<Link label="Compare sizes and delays" disabled={!!status||(local&&!chosen)} onPress={()=>void task('compare')}/>}
+    {fixed&&<Link label="Compare two sizes" disabled={!!status} onPress={()=>void task('compare')}/>}
+    {!fixed&&(!local||library)&&<>
+      <T small>Compare at the start, your delay and three more delays</T>
+      <Choices options={[['short','0.5, 1, 1.5 s'],['seconds','1, 5, 30 s']]}
+        value={horizon} change={v=>change(()=>setHorizon(v))}/>
+      <Link label="Compare sizes and delays" disabled={!!status||(local&&!chosen)} onPress={()=>void task('compare')}/>
+    </>}
     <Problem text={error}/>
   </Panel>;
   const empty=<Panel>
@@ -321,7 +347,7 @@ function SingleTrade({tape,library,trade,clearTrade,top}:ReplayProps){
     </>:<Subhead title="No fill calculated" detail="Select the historical book, quantity and fee estimate. The result will show the price and shares taken at every level."/>}
   </Panel>;
   if(trials){
-    const output=<Comparison trials={trials} reference={reference} alias={local?selection?.alias:undefined}/>;
+    const output=<Comparison trials={trials} reference={reference} alias={local?selection?.alias:undefined} pasted={fixed}/>;
     return wide?<Pair left={form} right={output}/>:<><Link label="Edit simulation" onPress={()=>{compare(undefined);top();}}/>{output}</>;
   }
   if(!wide&&result) {

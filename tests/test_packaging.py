@@ -80,6 +80,10 @@ class Package(unittest.TestCase):
     def test_overview_order(self):
         self.check_page("overview.html", "overview.cjs", b"Overview behavior passed")
 
+    @unittest.skipUnless(shutil.which("node"), "Kalshi behavior checks use Node.js")
+    def test_kalshi_order(self):
+        self.check_page("kalshi.html", "kalshi.cjs", b"Kalshi page behavior passed")
+
     def test_dashboard_design(self):
         design = content("docs/DESIGN.md")
         for phrase in (
@@ -269,6 +273,7 @@ class Package(unittest.TestCase):
         for name in (
             "index.html",
             "overview.html",
+            "kalshi.html",
             "phone.js",
             "phone.css",
             "saved.js",
@@ -279,6 +284,7 @@ class Package(unittest.TestCase):
             with zipfile.ZipFile(path) as wheel:
                 self.assertIn("polywitness/web/static/index.html", wheel.namelist())
                 self.assertIn("polywitness/web/static/overview.html", wheel.namelist())
+                self.assertIn("polywitness/web/static/kalshi.html", wheel.namelist())
                 self.assertIn("polywitness/web/static/phone.js", wheel.namelist())
                 self.assertIn("polywitness/web/static/phone.css", wheel.namelist())
                 self.assertIn("polywitness/web/static/saved.js", wheel.namelist())

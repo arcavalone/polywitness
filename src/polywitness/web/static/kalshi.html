@@ -1,0 +1,482 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Polywitness · Kalshi markets</title>
+<link rel="icon" type="image/png" href="/icon.png">
+<style>
+:root {
+  color-scheme: dark;
+  --bg: #080e17; --panel: #111b29; --raised: #162436; --line: #29394e;
+  --text: #eef5ff; --muted: #abbdd2; --blue: #8ebaff; --green: #5ce0bb;
+  --red: #ff9aa8; --gold: #e7c36a;
+  --button: #2b66d9; --on-button: #ffffff; --chosen: #1d3659;
+  --on-chosen: #8ebaff; --focus: #8ebaff;
+  --side: max(3%, (100% - 1380px) / 2); --mono: ui-monospace, Consolas, monospace;
+}
+:root[data-theme="light"] {
+  color-scheme: light;
+  --bg: #eff3f9; --panel: #ffffff; --raised: #f5f8fd; --line: #d6e0eb;
+  --text: #102034; --muted: #486076; --blue: #194fb7; --green: #00684f;
+  --red: #a82a40; --gold: #7a5200;
+  --button: #194fb7; --on-button: #ffffff; --chosen: #e6f0ff;
+  --on-chosen: #194fb7; --focus: #194fb7;
+}
+* { box-sizing: border-box; min-width: 0; }
+[hidden] { display: none !important; }
+html { scroll-padding: 84px 0 16px; }
+body {
+  margin: 0; min-height: 100vh; background: var(--bg);
+  color: var(--text); font: 14px/1.45 system-ui, sans-serif; font-variant-numeric: tabular-nums;
+}
+header, main { padding-inline: max(var(--side), env(safe-area-inset-left))
+  max(var(--side), env(safe-area-inset-right)); }
+header {
+  display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; padding-block: 12px;
+  background: var(--panel); border-bottom: 1px solid var(--line);
+  position: sticky; top: 0; z-index: 2;
+}
+.brand {
+  display: flex; align-items: center; gap: 8px; margin-right: auto;
+  font-size: 21px; font-weight: 700; letter-spacing: -.75px;
+}
+.brand svg { width: 34px; height: 34px; }
+a { color: var(--blue); }
+select {
+  max-width: 100%; min-width: 44px; min-height: 44px; padding: 4px 10px;
+  border: 1px solid var(--muted); border-radius: 8px;
+  background: var(--panel); color: var(--text);
+  font: 600 14px/1.3 system-ui, sans-serif; cursor: pointer;
+}
+header a {
+  display: flex; align-items: center; min-height: 44px; padding: 4px 12px; border-radius: 8px;
+  color: var(--muted); font-weight: 600; text-decoration: none;
+}
+button {
+  min-width: 44px; min-height: 44px; padding: 4px 12px; border: 0; border-radius: 8px;
+  background: none; color: var(--muted);
+  font: 600 14px/1.3 system-ui, sans-serif; cursor: pointer;
+}
+button:hover, header a:hover, [aria-current="page"] {
+  background: var(--chosen); color: var(--on-chosen);
+}
+button.edged { border: 1px solid var(--line); }
+button.main { background: var(--button); color: var(--on-button); }
+button:active { box-shadow: inset 0 0 0 2px var(--focus); }
+:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+input {
+  flex: 1 1 170px; min-height: 44px; padding: 10px 12px;
+  border: 1px solid var(--muted); border-radius: 8px;
+  background: var(--panel); color: var(--text); font: 13px var(--mono);
+}
+#sample { color: var(--gold); font-weight: 600; }
+main { padding-block: 16px; }
+.card {
+  padding: 20px; background: var(--panel);
+  border: 1px solid var(--line); border-radius: 14px; overflow-wrap: anywhere;
+}
+h1 { font-size: 24px; line-height: 1.25; letter-spacing: -.7px; }
+h2 { font-size: 18px; letter-spacing: -.35px; }
+main, section, #figures { display: grid; gap: 16px; overflow-wrap: anywhere; }
+form, .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+form { max-width: 850px; }
+#status, dt, small, .note { color: var(--muted); }
+h1, h2, p, dl, dd { margin: 0; }
+caption { font-size: 16px; font-weight: 600; }
+summary { cursor: pointer; min-height: 44px; padding-block: 12px; color: var(--blue); }
+dl { display: grid; grid-template-columns: max-content 1fr; gap: 6px 24px; }
+dd, td { font-variant-numeric: tabular-nums; }
+table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+caption { text-align: left; padding-bottom: 8px; }
+th, td { padding: 10px 8px; text-align: right; border-bottom: 1px solid var(--line); }
+th { color: var(--muted); font-size: 13px; }
+th:first-child, td:first-child { text-align: left; }
+#list th:first-child { width: 32%; }
+#list caption { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); }
+td button, #heading { unicode-bidi: isolate; overflow-wrap: anywhere; max-width: 100%; }
+td button { color: var(--blue); text-align: left; padding-inline: 4px; }
+td small { display: block; padding-left: 4px; }
+tr:hover { background: var(--raised); }
+@media (max-width: 900px) {
+  header { position: static; }
+  th, td { padding-inline: 4px; }
+  .card { padding: 14px; }
+}
+@media (max-width: 740px) {
+  header { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .brand, form label, input { grid-column: 1 / -1; }
+  header a { padding: 4px; }
+  form { display: grid; grid-template-columns: auto 1fr; }
+  input { width: 100%; font-size: 16px; }
+  dl { grid-template-columns: 1fr; gap: 2px; }
+  dd { margin-bottom: 8px; }
+  table, tbody, caption { display: block; }
+  thead {
+  position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%);
+}
+  tr {
+    display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 8px;
+    padding: 16px 0; border-bottom: 1px solid var(--line);
+  }
+  td { display: block; padding: 0; border: 0; text-align: left; }
+  #list td:first-child { grid-column: 1 / -1; }
+  td:empty { display: none; }
+  td::before {
+    content: attr(data-label); display: block; color: var(--muted); font-size: 12px;
+  }
+}
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">
+    <svg viewBox="0 0 200 200" aria-hidden="true">
+    <rect rx="28" width="200" height="200" fill="#2e5cff"/>
+    <path d="M46 63L154 31V169L46 137ZM46 63L154 100L46 137" fill="none" stroke="#fff"
+      stroke-width="11" stroke-linejoin="round"/>
+    <path d="M24 100Q100 42 176 100Q100 158 24 100Z" fill="#2e5cff" stroke="#fff"
+      stroke-width="8" stroke-linejoin="round"/>
+    <circle cx="100" cy="100" r="18" fill="#fff"/>
+    </svg>Polywitness</div>
+  <a href="/overview">Wallet overview</a>
+  <a href="/">Audit and replay</a>
+  <a href="/kalshi" aria-current="page">Kalshi markets</a>
+  <button class="edged" id="mode" type="button">Light mode</button>
+</header>
+<main>
+  <p class="note">Polywitness is not affiliated with or endorsed by Kalshi. Kalshi's own
+    terms apply to its data, so read them on its website before you load markets. Nothing from
+    Kalshi is saved, and this page cannot trade.</p>
+  <p id="sample" hidden>Synthetic demo. Every name and figure on this page is made up.</p>
+  <form id="search">
+    <label for="filter">Event or series ticker (optional)</label>
+    <input id="filter" type="text" autocomplete="off" spellcheck="false">
+    <label for="kind">Ticker type</label>
+    <select id="kind" autocomplete="off">
+      <option value="event">Event</option>
+      <option value="series">Series</option>
+    </select>
+    <button type="submit" class="main">Load markets</button>
+  </form>
+  <div id="status" role="status">Choose Load markets to ask Kalshi.</div>
+  <section class="card" id="list">
+    <h1>Open markets on Kalshi</h1>
+    <p class="note">Newest first, as Kalshi lists them. This is not a ranking.
+      Combination markets are left out.</p>
+    <div id="rows"></div>
+    <div class="actions">
+      <p id="times" tabindex="-1" class="note"></p>
+      <button id="more" class="edged" hidden>More markets</button>
+    </div>
+  </section>
+  <section class="card" id="market" hidden>
+    <div><button id="back" class="edged">Back to markets</button></div>
+    <h1 id="heading" tabindex="-1"></h1>
+    <div id="figures"></div>
+    <div class="actions">
+      <button id="refresh" class="edged" hidden>Refresh</button>
+      <span id="refreshError" aria-hidden="true"></span>
+    </div>
+  </section>
+</main>
+<script>
+'use strict';
+const el = id => document.getElementById(id);
+const text = (id, value) => { el(id).textContent = value; };
+const say = message => text('status', message);
+el('mode').onclick = () => {
+  const light = document.documentElement.getAttribute('data-theme') !== 'light';
+  document.documentElement.setAttribute('data-theme', light ? 'light' : 'dark');
+  text('mode', light ? 'Dark mode' : 'Light mode');
+};
+
+async function get(path, params) {
+  const query = params ? '?' + new URLSearchParams(params) : '';
+  let response, data;
+  try {
+    response = await fetch('/api/' + path + query, {cache: 'no-store'});
+  } catch {
+    throw new Error('The dashboard server could not be reached.');
+  }
+  try {
+    data = await response.json();
+  } catch {
+    if (response.ok) throw new Error('The dashboard returned an unreadable reply.');
+  }
+  if (!response.ok) {
+    const message = data?.error === 'busy' ? 'The dashboard is busy. Try again in a moment.' :
+      typeof data?.error === 'string' ? data.error :
+        'The dashboard could not complete the request.';
+    throw Object.assign(new Error(message), {reason: data?.reason});
+  }
+  return data;
+}
+
+function node(tag, value = '') {
+  const item = document.createElement(tag);
+  item.textContent = value;
+  return item;
+}
+
+function part(tag, role, value) {
+  const item = node(tag, value);
+  item.setAttribute('role', role);
+  return item;
+}
+
+function table(parent, caption, labels) {
+  const grid = part('table', 'table');
+  const head = part('thead', 'rowgroup'), body = part('tbody', 'rowgroup');
+  const header = part('tr', 'row');
+  for (const label of labels) {
+    const th = part('th', 'columnheader', label);
+    th.setAttribute('scope', 'col');
+    header.append(th);
+  }
+  head.append(header);
+  grid.append(node('caption', caption), head, body);
+  parent.append(grid);
+  return (...values) => {
+    const row = part('tr', 'row');
+    values.forEach((value, i) => {
+      const cell = part('td', 'cell');
+      cell.setAttribute('data-label', labels[i]);
+      if (typeof value === 'string') cell.textContent = value;
+      else cell.append(...value);
+      row.append(cell);
+    });
+    body.append(row);
+  };
+}
+
+const show = value => value ?? 'Not available';
+const price = value => value === 'none' ? 'None' : value == null ? show(value) : '$' + value;
+const clock = time => time.slice(11) + ' UTC';
+
+let listTurn = 0, marketTurn = 0, loading = false;
+let filter, next, first, add, opener, ticker;
+const seen = new Set(), cursors = new Set();
+
+function criteria() {
+  const value = el('filter').value.trim();
+  return value ? {[el('kind').value]: value} : {};
+}
+
+function cancelMarket() {
+  ++marketTurn;
+  el('market').setAttribute('aria-busy', 'false');
+  el('market').hidden = true;
+  el('list').hidden = false;
+}
+
+function load() {
+  ++listTurn;
+  cancelMarket();
+  filter = criteria();
+  next = first = add = opener = ticker = null;
+  seen.clear();
+  cursors.clear();
+  el('more').hidden = true;
+  el('figures').replaceChildren();
+  text('heading', '');
+  text('times', '');
+  el('rows').replaceChildren();
+  return list(false);
+}
+
+function appendMarket(row) {
+  const button = node('button');
+  button.textContent = row.title;
+  button.setAttribute('aria-label', 'Open market: ' + row.title + ', ticker ' + row.ticker);
+  button.onclick = () => {
+    opener = button;
+    ticker = row.ticker;
+    return openMarket(false);
+  };
+  const name = [button];
+  if (row.subtitle) name.push(node('small', row.subtitle));
+  name.push(node('small', row.ticker));
+  if (row.status !== 'open') name.push(node('small', 'Status: ' + show(row.status)));
+  add(name, price(row.yes_bid), price(row.yes_ask), price(row.last),
+      show(row.volume_24h), show(row.closes));
+  return button;
+}
+
+async function list(more) {
+  const turn = listTurn;
+  let firstAdded;
+  loading = true;
+  el('list').setAttribute('aria-busy', 'true');
+  if (!opener) say('Loading markets…');
+  try {
+    const params = more ? {...filter, cursor: next} : filter;
+    const data = await get('kalshi/markets', params);
+    if (turn !== listTurn) return;
+    el('sample').hidden = !data.demo;
+    const before = seen.size;
+    for (const row of data.rows) {
+      if (seen.has(row.ticker)) continue;
+      if (!add) add = table(el('rows'), 'Open markets on Kalshi',
+        ['Market', 'Yes bid', 'Yes ask', 'Last', '24-hour volume (contracts)', 'Closes (UTC)']);
+      seen.add(row.ticker);
+      const button = appendMarket(row);
+      firstAdded ??= button;
+    }
+    first ??= clock(data.read_at);
+    text('times', 'Read ' + first + (more ? ' to ' + clock(data.read_at) : '') + '.');
+    if (more) cursors.add(next);
+    next = data.next;
+    let message = '';
+    if (more && !data.rows.length && !next) {
+      message = 'Kalshi has no more markets to list.';
+    } else if (next && !data.rows.length && !cursors.has(next)) {
+      message = 'Kalshi sent an empty page. More markets may follow.';
+    } else if (more && (before === seen.size || cursors.has(next))) {
+      next = null;
+      message = 'Kalshi sent the same markets again, so the list stops here. Load it again.';
+    } else if (!seen.size) {
+      message = 'Kalshi returned no open markets.' + (Object.keys(filter).length ?
+        ' An unknown ticker can also give an empty list, so check the spelling.' : '');
+    }
+    if (!opener) say(message);
+    else listMessage = message;
+  } catch (error) {
+    if (listTurn !== turn) return;
+    if (error.reason === 'cursor_refused') next = null;
+    if (!opener) say(error.message);
+    else listMessage = error.message;
+  } finally {
+    if (turn === listTurn) {
+      loading = false;
+      if (!next && !opener && document.activeElement === el('more')) {
+        (firstAdded ?? el('times')).focus();
+      }
+      el('more').hidden = !next;
+      el('list').setAttribute('aria-busy', 'false');
+    }
+  }
+}
+
+function orderBook(parent, book) {
+  parent.append(node('h2', 'Order book'));
+  const known = book.yes_ask != null;
+  for (const [label, bids, ask] of [['Yes', book.yes, book.yes_ask],
+                                   ['No', book.no, book.no_ask]]) {
+    const best = bids.length ? bids[0][0] : 'none';
+    parent.append(node('p', 'Best ' + label + ' bid ' + price(best) +
+      ' · Best ' + label + ' ask ' + price(ask)));
+  }
+  if (!book.yes.length && !book.no.length) parent.append(node('p', 'No resting orders.'));
+  else if (known && !book.no.length) {
+    parent.append(node('p', 'No one is bidding for No, so there is no Yes ask.'));
+  } else if (known && !book.yes.length) {
+    parent.append(node('p', 'No one is bidding for Yes, so there is no No ask.'));
+  }
+  if (!known) parent.append(node('p', 'Asks are shown only for $1 yes/no markets.'));
+  for (const [name, bids] of [['Yes bids', book.yes], ['No bids', book.no]]) {
+    const append = table(parent, name, ['Price', 'Contracts']);
+    for (const [value, count] of bids) append(price(value), count);
+  }
+  parent.append(node('p', 'Kalshi lists bids only. A Yes ask is $1 minus the best No bid. ' +
+    'Best 20 levels on each side.'));
+}
+
+function figures(data) {
+  const {market, book, trades} = data;
+  const parent = node('div');
+  if (market.subtitle) parent.append(node('p', market.subtitle));
+  parent.append(node('p', market.ticker + ' · Status: ' + show(market.status)));
+  const facts = node('dl');
+  for (const [label, value] of [
+    ['Event', market.event], ['Opens (UTC)', market.opens], ['Closes (UTC)', market.closes],
+    ['Last price', price(market.last)], ['Volume (contracts)', market.volume],
+    ['24-hour volume (contracts)', market.volume_24h], ['Open interest (contracts)', market.open_interest]
+  ]) facts.append(node('dt', label), node('dd', show(value)));
+  const rules = node('details');
+  rules.append(node('summary', 'Primary rules from Kalshi'), node('p', show(market.rules)));
+  if (market.rules_cut) rules.append(node('p', 'Shortened here.'));
+  rules.append(node('p', "Kalshi's secondary rules are not shown here."));
+  parent.append(facts, rules);
+  orderBook(parent, book);
+  parent.append(node('h2', 'Recent trades'),
+    node('p', 'Anonymous. Kalshi names no account for a trade.'));
+  if (!trades.rows.length) {
+    parent.append(node('p', trades.more ?
+      'Kalshi sent an empty page of trades. More trades may follow.' :
+      'Kalshi returned no trades for this market.'));
+  } else {
+    const append = table(parent, 'Trades', [
+      'Time (UTC)', 'Yes price', 'Contracts', 'Taker side', 'Trade type'
+    ]);
+    for (const row of trades.rows) {
+      append(row.time, price(row.price), show(row.count), show(row.taker),
+        row.block ? 'Block trade' : '');
+    }
+    if (trades.more) parent.append(node('p', 'Kalshi has more trades than the ones shown here.'));
+  }
+  parent.append(node('p', data.demo ? 'Made-up data, read at ' + clock(data.read_at) + '.' :
+    'Read from Kalshi at ' + clock(data.read_at) +
+    '. Its replies can lag the exchange by several seconds.'));
+  el('figures').replaceChildren(...parent.children);
+  text('heading', market.title);
+}
+
+let listMessage = '';
+async function openMarket(refresh) {
+  const turn = ++marketTurn;
+  if (!refresh) {
+    text('refreshError', '');
+    listMessage = el('status').textContent;
+    el('list').hidden = el('refresh').hidden = true;
+    el('market').hidden = false;
+    el('figures').replaceChildren();
+    text('heading', opener.textContent);
+    el('heading').focus();
+  }
+  el('market').setAttribute('aria-busy', 'true');
+  say('Loading market…');
+  try {
+    const data = await get('kalshi/market', {ticker});
+    if (turn !== marketTurn) return;
+    figures(data);
+    text('refreshError', '');
+    say('');
+  } catch (error) {
+    if (marketTurn !== turn) return;
+    const message = (el('figures').children.length ? 'Nothing was refreshed. ' : '') + error.message;
+    say(message);
+    text('refreshError', message);
+  } finally {
+    if (turn === marketTurn) {
+      el('refresh').hidden = false;
+      el('market').setAttribute('aria-busy', 'false');
+    }
+  }
+}
+
+el('search').onsubmit = event => {
+  event.preventDefault();
+  return load();
+};
+el('more').onclick = () => {
+  if (next && !loading) return list(true);
+};
+el('refresh').onclick = () => {
+  if (el('market').getAttribute('aria-busy') !== 'true') return openMarket(true);
+};
+el('back').onclick = () => {
+  cancelMarket();
+  say(listMessage);
+  opener.focus();
+  opener = null;
+};
+get('mode').then(mode => {
+  if (mode.demo) {
+    el('sample').hidden = false;
+    if (!listTurn) load();
+  }
+}).catch(() => {});
+</script>
+</body>
+</html>

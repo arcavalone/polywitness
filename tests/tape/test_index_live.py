@@ -30,7 +30,7 @@ from polywitness.tape.repair import PENDING, repair_gap
 from polywitness.tape.replay import Replay
 
 from .helpers import Capture, change, snapshot
-from .test_index_auto import wait_for
+from .test_index_auto import wait_for, wait_for_builder
 from .test_live_prefix import Base, T, checkpoint, mark, pending_marker
 
 
@@ -1688,7 +1688,7 @@ class Startup(Fixture):
         self.assertFalse(self.cache.exists())
         before = self.current.stat().st_size
         writer.put(mark(50000))
-        wait_for(lambda: builder.status()["partial"] == 1)
+        wait_for_builder(lambda: builder.status()["partial"] == 1)
         self.assertGreater(index_live.partial_publication(self.cache, 0)["boundary"], before)
         child = builder.live_process
         self.compare(reader=Replay(self.root, writer=writer, index=self.cache), expected="used")
@@ -1751,14 +1751,14 @@ class Automatic(Fixture):
             builder._poll()
             self.assertIsNone(builder.live_process)
             writer.put(mark(30000))
-            wait_for(lambda: builder.status()["partial"] > 0, timeout=12)
+            wait_for_builder(lambda: builder.status()["partial"] > 0, timeout=12)
             process = builder.live_process
             self.assertIsNotNone(process)
             self.assertIsNone(process.poll())
             self.assertEqual(list(index.inspect(self.cache)["partial"]), [index.label(0)])
             self.assertEqual(self.compare(expected="used")["state"], "ok")
             writer.put(mark(HOUR + 100))
-            wait_for(lambda: builder.status()["built"] == 1, timeout=12)
+            wait_for_builder(lambda: builder.status()["built"] == 1, timeout=12)
             self.assertIsNotNone(process.poll())
             self.assertFalse(self.pointer().exists())
             self.assertEqual(
@@ -1783,7 +1783,9 @@ class Automatic(Fixture):
                         process = builder.live_process
                         if approach == "close":
                             process.stdin.close()
-                            wait_for(lambda: process.poll() is not None)
+                            # The pipe closes immediately after spawn, before Python
+                            # has necessarily started the parent watcher.
+                            wait_for_builder(lambda: process.poll() is not None)
                             self.assertEqual(process.returncode, 1)
                     finally:
                         builder.stop()
@@ -2470,7 +2472,7 @@ class Rollover(Fixture):
         self.addCleanup(builder._end_live)
         builder.watching = 0
         builder._poll()
-        wait_for(lambda: builder.status()["partial"] == 1, timeout=12)
+        wait_for_builder(lambda: builder.status()["partial"] == 1, timeout=12)
         child = builder.live_process
         child.stdin.close()
         self.assertNotEqual(child.wait(5), 0)

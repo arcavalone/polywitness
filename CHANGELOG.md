@@ -1,5 +1,32 @@
 # Changelog
 
+## 0.11.0
+
+### Could you have matched that trade?
+
+- In the optional Insights preview, compare the original order size and twice
+  that size at short delays or after 1, 5 and 30 seconds. See whether the
+  entire order could have matched the reference price after assumed fees.
+- Compare two sizes on one pasted snapshot at its own timestamp. Its source
+  is unverified and it supplies no independent reference price.
+- The research MCP accepts `horizon="seconds"` on `compare_execution`. Omit it
+  to keep the earlier delay grid. A gap in the sample and an arrival past the
+  end of the sample now report separate reasons for an unknown result.
+- Offline receipt checks retain fractional clock differences and reject
+  precision beyond microseconds instead of silently treating clocks as equal.
+
+These comparisons model visible liquidity. They cannot verify queue position,
+actual fills or profitability. The preview still requires a source checkout.
+This comparison does not change the standard dashboard, the recorder or the paired phone interface.
+
+### Kalshi markets, read only
+
+The local dashboard can show public Kalshi markets, bids and anonymous trades on request.
+The list shows up to 50 markets per page. There is no login, trading or saving.
+The page is unavailable on the phone and in MCP. The Insights desktop program serves
+the standard page beside Insights. It is not part of the Insights feature.
+Polywitness is not affiliated with Kalshi.
+
 ## 0.10.0
 
 ### Saved wallets are safer

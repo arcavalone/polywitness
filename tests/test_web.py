@@ -5,6 +5,7 @@ import json
 import os
 import re
 import socket
+import ssl
 import tempfile
 import threading
 import time
@@ -1094,25 +1095,45 @@ class LocalPage(unittest.TestCase):
                 self.addCleanup(permits.release)
 
     def test_stalled_resolution(self):
+        self.check_stalled_setup(secure=False)
+
+    def test_stalled_trust_setup(self):
+        self.check_stalled_setup(secure=True)
+
+    def check_stalled_setup(self, *, secure):
         release = threading.Event()
         finished = threading.Event()
         entered = threading.Event()
         original = socket.getaddrinfo
+        context = ssl.create_default_context() if secure else None
         with socket.socket() as listener:
             listener.bind(("127.0.0.1", 0))
             port = listener.getsockname()[1]
             listener.listen(16)
 
+            def stall():
+                entered.set()
+                release.wait(3)
+                finished.set()
+
             def resolve(host, service, *args, **kwargs):
                 if service == port:
-                    entered.set()
-                    release.wait(3)
-                    finished.set()
+                    stall()
                 return original(host, service, *args, **kwargs)
 
-            with patch.object(socket, "getaddrinfo", resolve):
+            def prepare():
+                stall()
+                return context
+
+            if secure:
+                setup = patch.object(ssl, "create_default_context", prepare)
+                scheme = "https"
+            else:
+                setup = patch.object(socket, "getaddrinfo", resolve)
+                scheme = "http"
+            with setup:
                 try:
-                    self.check_connect_wave(f"http://127.0.0.1:{port}/")
+                    self.check_connect_wave(f"{scheme}://127.0.0.1:{port}/")
                     self.assertTrue(entered.is_set())
                     self.assertFalse(finished.is_set())
                 finally:
@@ -1124,6 +1145,9 @@ class LocalPage(unittest.TestCase):
                 late.close()
 
     def test_stalled_handshakes(self):
+        # Load the system roots before the timed wave. Each real socket must
+        # reach the stalled handshake. Slow trust setup is tested separately.
+        context = ssl.create_default_context()
         with socket.socket() as listener:
             listener.bind(("127.0.0.1", 0))
             listener.listen(16)
@@ -1139,7 +1163,8 @@ class LocalPage(unittest.TestCase):
                 task = pool.submit(accept)
                 try:
                     port = listener.getsockname()[1]
-                    self.check_connect_wave(f"https://127.0.0.1:{port}/")
+                    with patch.object(ssl, "create_default_context", lambda: context):
+                        self.check_connect_wave(f"https://127.0.0.1:{port}/")
                     task.result(2)
                     self.assertEqual(len(accepted), 8)
                     for conn in accepted:

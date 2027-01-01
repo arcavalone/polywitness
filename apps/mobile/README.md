@@ -1,5 +1,23 @@
 # Polywitness Insights preview
 
+## Could the same order have filled?
+
+In **Replay → One trade**, choose **Sample** at 1.0 s. Enter 10 shares, buy,
+no price limit and 100 basis points for the assumed fee. Select **1, 5, 30 s**
+and **Compare sizes and delays**. With the delay field at zero, only the start
+has usable depth. The sample fills 10 shares at an average of $0.506.
+The fee is $0.0506, so the cost exceeds the $0.50 reference by $0.1106.
+The three later observations are unknown. Switching to **0.5, 1, 1.5 s**
+shows why a 20-share request could fill only 12 shares at half a second.
+
+For one point on a phone, choose **Paste book**, **Use a sample snapshot**
+and **Compare two sizes**. For real data copy one snapshot from the desktop
+simulation. The source is unverified. A single observation cannot establish
+earlier liquidity or the result at another delay.
+
+To repeat the comparison from an AI session, see the
+[research MCP walkthrough](../research_mcp/README.md#offline-walkthrough).
+
 These are local development builds. The released desktop app, pip dashboard
 and paired phone page keep their own interfaces. Nothing here places an order,
 signs a transaction or connects a trading account.
@@ -88,10 +106,13 @@ of its saved document versions. Keep copies only on trusted devices.
 ## Single orders, notes and foreground checks
 
 Open **Trade replay** and choose **Compare sizes and delays** for independent
-orders at the entered quantity and twice that amount. The grid checks 0, 500,
-1,000 and 1,500 milliseconds plus any extra delay entered. Pasted snapshots
-support single fills only. The sample compares to the starting best quote.
-Real trade comparisons use a reported price only when the side matches.
+orders at the entered quantity and twice that amount. Compare the start with
+delays of 0.5, 1 and 1.5 seconds or 1, 5 and 30 seconds, plus any extra delay
+entered. For a pasted book, **Compare two sizes** uses only the supplied
+timestamp. Its source is unverified. The pasted book supplies no reference
+price of its own. If you started from a wallet trade, its reported price
+still applies when the side matches.
+The sample compares to the starting best quote.
 
 Open **Research notebook** from a wallet. Notes retain a wallet reading,
 its timestamp and the note date. Up to 100 notes stay on this device,

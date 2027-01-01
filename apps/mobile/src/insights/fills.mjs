@@ -156,7 +156,11 @@ export function compareSizes(recording, request, reference = null) {
       adverseUsd = format(diff*scale*10000n + amount*decimal(f.feeBps,'fee'),40);
     }
     const {shares,status,reason,vwap,fee,cash,bookMs,arrivalMs} = f;
-    return {shares,filled:f.filled,status,reason,vwap,fee,cash,bookMs,arrivalMs,adverseUsd};
+    // Compare the whole order. A better price on a partial fill cannot match it.
+    const match = status !== 'full' ? 'insufficient'
+      : adverseUsd === null ? 'no_reference'
+      : adverseUsd === '0' || adverseUsd.startsWith('-') ? 'at_or_better' : 'worse';
+    return {shares,filled:f.filled,status,reason,vwap,fee,cash,bookMs,arrivalMs,adverseUsd,match};
   });
 }
 

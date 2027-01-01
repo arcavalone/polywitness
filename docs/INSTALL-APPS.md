@@ -62,6 +62,7 @@ The source launcher and packaged executable open the wallet overview in your
 default browser at http://127.0.0.1:18718/overview. If a browser does not open,
 use the printed URL. Use the console for startup errors. An occupied port stops
 startup. Do not open a link from another process to fix it.
+From the overview, choose **Audit and replay**, then **Kalshi markets**.
 
 The server stays on this computer. No background service or startup item is
 installed. Keep the terminal open. **Press Ctrl+C in the terminal to quit**.

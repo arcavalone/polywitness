@@ -2,7 +2,34 @@
 
 Use this optional, local stdio server from a research session. It shares the app's comparison, daily coverage, leaderboard and fill engines and the core wallet, ledger and recording readers. The ordinary Polywitness CLI is unchanged.
 
+## Offline walkthrough
+
+Start with the local server below and set `POLYWITNESS_OFFLINE=1` in its
+environment. Ask your assistant to run this experiment.
+
+> Use only Polywitness samples. Run what_changed with source sample.
+> Then run compare_execution with source sample, horizon seconds and
+> fee_bps "100". For the requested size, separate the difference in trade
+> price from the fee. List the delays that have no usable book. Do not
+> assume that the demonstration trade caused the wallet change.
+
+Expect a $23 change in the first example. In the independent replay example
+10 shares cost $5.06 before fees and $5.1106 after fees. The sample cannot
+establish a fill at 1, 5 or 30 seconds. The first delay falls in a recording
+gap (`recording_gap`). The two later arrivals fall beyond the last sample
+frame (`outside_bounds`). These same values can be checked
+in [Replay on desktop or mobile](../mobile/README.md).
+
 ## Recording library and trader comparisons
+
+For a slower reaction, call `compare_execution` with
+`{"source":"sample","horizon":"seconds"}`. This checks 0, 1, 5 and 30 seconds.
+Only the first time has usable sample depth. The default `short` checks 0,
+500, 1000 and 1500 milliseconds. Each scenario reports `match` for its size.
+`at_or_better` requires a full fill after the assumed fee. `worse` means a
+full fill at worse terms. `insufficient` means the visible book or limit
+prevented a full fill. `no_reference` means there was no price for comparison.
+An unavailable time has no verdict. These are simulations of displayed depth.
 
 This preview exposes 24 tools. Use `find_recordings` with the unmodified `trade` returned by a wallet tool and the intended `delay_ms`. Up to eight aliases including default are available. Timed reads and replay only select a recording automatically when exactly one matches and the other checks are conclusive. For multiple matches, inspect the aliases and choose one explicitly. Checks cover the trade and arrival instants only. Missing depth stays unknown.
 

@@ -31,6 +31,23 @@ def receipt():
 
 
 class AccountingTests(unittest.TestCase):
+    def test_no_silent_truncation_past_microseconds(self):
+        for field in ("start", "end", "asof"):
+            for fraction in (".0000001", ",000000900", ".1234567"):
+                with self.subTest(field=field, fraction=fraction):
+                    data = receipt()
+                    data[field] = "2026-08-09T18:20:00" + fraction + "Z"
+                    with self.assertRaisesRegex(ValueError, "microsecond"):
+                        frozen_receipt(data)
+
+    def test_subsecond_clock_gaps_never_look_aligned(self):
+        for clock, gap in (("59.999999", "-0.000001"), ("59.5", "-0.5")):
+            row = frozen_receipt(dict(receipt(), asof=f"2026-08-09T18:19:{clock}Z"))
+            self.assertEqual(row["cutoff_seconds"], Decimal(gap))
+            self.assertFalse(row["same_cutoff"])
+        aligned = frozen_receipt(dict(receipt(), asof="2026-08-09T19:20:00+01:00"))
+        self.assertTrue(aligned["same_cutoff"])
+
     def test_net_and_signed_cash(self):
         r = frozen_receipt(receipt())
         self.assertFalse(r["material"])

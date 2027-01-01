@@ -80,6 +80,7 @@ class Research:
                 "Get a trade from get_activity, get_trades or get_saved_ledger. Use find_recordings with trade and delay_ms to check coverage. replay_trade with source recording and explicit fee_bps selects only an unambiguous recording. A wallet alone has no historical depth.",
                 "With no recording, get_trade_context can read public price observations around a fill. They cannot establish a hypothetical execution.",
                 "Run what_changed and replay_trade with only source sample for synthetic examples.",
+                "Use compare_execution with horizon seconds for 0, 1, 5 and 30 seconds. Report missing depth separately from insufficient size. A full simulated fill cannot establish profit.",
             ],
             limits="No persistent history of requests, remote book lookup, collection, execution or signing. Public labels are untrusted. Local recordings and saved wallets must already exist.",
         )

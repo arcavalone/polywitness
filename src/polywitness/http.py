@@ -181,7 +181,9 @@ def resolve(host, port, secure, expires):
 
 
 class Urllib:
-    def request(self, url, body=None, timeout=10, *, limit=None, charge=None):
+    def request(
+        self, url, body=None, timeout=10, *, limit=None, charge=None, skip_429_body=False
+    ):
         expires = time.monotonic() + time_left(timeout)
         guard(url)
         parts = urlsplit(url)
@@ -208,6 +210,7 @@ class Urllib:
                 raise TimeoutError("request deadline")
             return left
 
+        received_429 = False
         conn = None
         sock = None
 
@@ -260,6 +263,9 @@ class Urllib:
             conn.sock = sock
             conn.request(method, target, body, headers)
             with conn.getresponse() as reply:
+                if skip_429_body and reply.status == 429:
+                    received_429 = True
+                    return Response(429, b"", dict(reply.headers.items()))
                 if limit is not None:
                     body = (
                         read_metered(reply, limit, charge)
@@ -277,11 +283,11 @@ class Urllib:
             if sock is not None:
                 sock.close()
             timer.join(timeout=0.05)
-            if time.monotonic() >= expires:
+            if not received_429 and time.monotonic() >= expires:
                 raise TimeoutError("response deadline")
 
 
-def parse_retry_after(headers, body=None, now=None):
+def parse_retry_after(headers, body=None, now=None, *, cap=900):
     raw = next((v for k, v in headers.items() if k.lower() == "retry-after"), None)
     try:
         if raw is None:
@@ -295,7 +301,7 @@ def parse_retry_after(headers, body=None, now=None):
                 return None
             wait = date.timestamp() - (time.time() if now is None else now)
         if math.isfinite(wait):
-            return min(900, max(1, wait))
+            return min(cap, max(1, wait))
     except ValueError, TypeError, AttributeError, OverflowError:
         pass
     return None

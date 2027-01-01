@@ -168,8 +168,9 @@ tool(
 )
 tool(
     "compare_execution",
-    "Compare hypothetical fills at original size and twice that size, at 0, 500, 1000 and 1500 ms. Use an explicit recording alias, trade and fee_bps. Missing depth is unknown. No requests to exchanges.",
+    "Compare hypothetical fills at original and double size. Default delays 0, 500, 1000 and 1500 ms. Use horizon seconds for 0, 1, 5 and 30 seconds. Recording requires an alias, trade and fee_bps. Missing depth is unknown. Offline.",
     ["source"],
+    horizon=choice("short", "seconds"),
     source=choice("sample", "recording"),
     trade=TRADE,
     recording=ALIAS,

@@ -1196,3 +1196,26 @@ class StdioTests(unittest.TestCase):
             )
             self.assertEqual(next_session[0]["structuredContent"]["delta_usd"], -6)
             self.assertEqual(inventory(cwd), before)
+
+    def test_offline_research_walkthrough(self):
+        with tempfile.TemporaryDirectory() as d:
+            folder = Path(d)
+            before = inventory(folder)
+            change, comparison = self.session(
+                folder,
+                [
+                    ("what_changed", dict(source="sample")),
+                    (
+                        "compare_execution",
+                        dict(source="sample", horizon="seconds", fee_bps="100"),
+                    ),
+                ],
+            )
+            self.assertEqual(change["structuredContent"]["delta_usd"], 23)
+            rows = comparison["structuredContent"]["results"]
+            self.assertEqual(rows[0]["scenarios"][0]["match"], "worse")
+            self.assertEqual(rows[0]["scenarios"][0]["adverseUsd"], "0.1106")
+            self.assertEqual(
+                [r["delay_ms"] for r in rows if "unavailable" in r], [1000, 5000, 30000]
+            )
+            self.assertEqual(inventory(folder), before)

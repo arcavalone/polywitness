@@ -186,12 +186,32 @@ class RecordingTests(unittest.TestCase):
             )
         self.assertEqual(self.result(trade=TRADE, delay_ms=7000)["arrival_ms"], 10000)
 
+    def test_clock_must_fit_the_entire_selected_horizon(self):
+        self.configure(rain=self.rain)
+        for horizon, last in (("short", 1500), ("seconds", 30000)):
+            with self.subTest(horizon=horizon):
+                args = dict(REPLAY, recording="rain", horizon=horizon)
+                args["trade"] = dict(TRADE, timestamp_ms=CLOCK - last + 1)
+                self.reject("compare_execution", "arrival time", **args)
+                args["trade"] = dict(TRADE, timestamp_ms=CLOCK - last)
+                rows = self.result("compare_execution", **args)["results"]
+                self.assertEqual(rows[-1]["delay_ms"], last)
+                self.assertTrue(all(row.get("unavailable") for row in rows))
+
     @unittest.skipUnless(NODE, "Node.js needed for replay")
     def test_size_and_latency_grid_is_bounded_and_keeps_gaps(self):
         self.engine = Engine(NODE)
         self.configure(rain=self.rain)
         sample = self.result("compare_execution", source="sample", fee_bps="100")
         self.assertEqual(sample["results"][0]["scenarios"][0]["adverseUsd"], "0.1106")
+        self.assertEqual(sample["results"][0]["scenarios"][0]["match"], "worse")
+        slower = self.result("compare_execution", source="sample", horizon="seconds")
+        self.assertEqual([r["delay_ms"] for r in slower["results"]], [0, 1000, 5000, 30000])
+        self.assertEqual(
+            [row["unavailable"] for row in slower["results"][1:]],
+            ["recording_gap", "outside_bounds", "outside_bounds"],
+        )
+        self.reject("compare_execution", source="sample", horizon="unbounded")
         self.assertEqual(sample["results"][2]["unavailable"], "recording_gap")
         self.reject("compare_execution", **REPLAY)
         self.reject("compare_execution", source="sample", trade=TRADE)

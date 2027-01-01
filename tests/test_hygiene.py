@@ -17,6 +17,7 @@ LOCAL = "." + "scrub-private.txt"
 MARKER = "deployed" + ".sha256"
 HOSTS = set(
     [
+        "external-api-read.kalshi.com",
         "polymarket.com",
         "clob.polymarket.com",
         "gamma-api.polymarket.com",

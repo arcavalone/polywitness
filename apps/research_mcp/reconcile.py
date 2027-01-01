@@ -1,5 +1,6 @@
 """Recheck an accounting identity without upgrading it to proof of a return."""
 
+import re
 from datetime import datetime
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation, localcontext
 
@@ -100,7 +101,11 @@ def frozen_receipt(data):
         counts.get("TRADE") and not ({"BUY", "SELL"} & buckets.keys())
     ):
         raise ValueError("Missing cash lines.")
-    start, end, venue_time = (datetime.fromisoformat(data[k]) for k in ("start", "end", "asof"))
+    clocks = [data[k] for k in ("start", "end", "asof")]
+    # fromisoformat silently truncates extra digits, which could hide a cutoff mismatch.
+    if any(re.search(r"[.,][0-9]{7}", value) for value in clocks):
+        raise ValueError("Observation clocks exceed microsecond precision.")
+    start, end, venue_time = map(datetime.fromisoformat, clocks)
     if any(t.tzinfo is None for t in (start, end, venue_time)) or end < start:
         raise ValueError("Invalid observation clocks.")
     cash = sum(usd(v) * (-1 if k in DEBITS else 1) for k, v in buckets.items())
@@ -114,6 +119,8 @@ def frozen_receipt(data):
     for key, computed in checks.items():
         if abs(usd(data[key]) - computed) > MICRO:
             raise ValueError("Receipt totals disagree.")
+    delta = venue_time - end
+    seconds = delta.days * 86400 + delta.seconds
     return dict(
         **checks,
         venue=venue,
@@ -121,7 +128,10 @@ def frozen_receipt(data):
         threshold=threshold,
         material=abs(marked - venue) > threshold,
         position_material=abs(positions - venue) > threshold,
-        cutoff_seconds=int((venue_time - end).total_seconds()),
+        cutoff_seconds=seconds
+        if not delta.microseconds
+        else Decimal(seconds) + Decimal(delta.microseconds) / 1000000,
+        same_cutoff=venue_time == end,
         incomplete_positions=data["missing_positions"] > 0,
         count_disagreement=data["raw_trade_delta"] != 0,
         overlap=data["position_check"]["overlap_or_closed_duplicate"] > 0,

@@ -348,7 +348,8 @@ class Playback(unittest.TestCase):
         answer = self.replay.at("1", t)
         self.assertEqual(answer["state"], "ok", answer)
         append(path, self.rows)
-        self.assertEqual(self.replay.at("1", t)["state"], "stale_conn")
+        answer = self.replay.at("1", t)
+        self.assertEqual(answer["state"], "stale_conn", answer)
 
     def test_cold_gap_retry(self):
         from polywitness.tape.replay import GapScan

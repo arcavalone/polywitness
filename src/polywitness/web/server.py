@@ -12,9 +12,11 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlencode, urlsplit
 
 from ..demo.generate import recording, wallet
+from ..demo.kalshi import DemoKalshi
 from ..demo.overview import DemoVenue
 from ..demo.sites import DemoHyperliquid, DemoSolana
 from ..http import Busy, Full, RemoteError, request_deadline, time_left
+from ..kalshi import BadTicker, KalshiClient, Limited
 from ..tape.api import ROUTES, Handler, Server, send
 from ..tape.client import Client, Recording
 from ..tape.recorder import InvalidRecording
@@ -37,7 +39,7 @@ from .collect import Collections, Refused, loopback, rejection
 COMPUTING = {"status": "computing", "message": "Still computing the wallet audit."}
 CHART_BUCKETS = 200
 LEDGER_ROWS = 500_000
-PAGES = {"/": "index.html", "/overview": "overview.html"}
+PAGES = {"/": "index.html", "/overview": "overview.html", "/kalshi": "kalshi.html"}
 PICTURE = "/api/overview/picture"
 # A cold summary requires ten calls at three tokens per second.
 DEADLINE = 8
@@ -228,6 +230,7 @@ class Dashboard:
         self.example = wallet(self.demo_dir)
         self.client = PolymarketClient()
         self.venue = DemoVenue()
+        self.kalshi = KalshiClient(), DemoKalshi()
         self.pictures = Pictures()
         # The other sites: how to read one, its client and its made-up wallet.
         self.sites = dict(
@@ -409,7 +412,16 @@ class Lookup:
         return status, *reply
 
     def dispatch(self, app, url):
-        params = {k: v[0] for k, v in parse_qs(url.query, max_num_fields=16).items()}
+        markets = url.path in ("/api/kalshi/markets", "/api/kalshi/market")
+        try:
+            fields = parse_qs(url.query, keep_blank_values=markets, max_num_fields=16)
+        except ValueError:
+            if not markets:
+                raise
+            return 400, {"error": "invalid parameters"}
+        if markets and any(len(values) > 1 for values in fields.values()):
+            return 400, {"error": "invalid parameters"}
+        params = {k: v[0] for k, v in fields.items()}
         example = params.pop("demo", None) == "1"
         if url.path == "/api/wallet":
             root, address = app.source(self.wallet, example)
@@ -446,6 +458,8 @@ class Lookup:
             return 200, ledger.page(int(params.get("offset", 0)), *chosen)
         if url.path == "/api/overview" or url.path.startswith("/api/overview/"):
             return self.overview(app, url.path, params, example or app.demo)
+        if markets:
+            return self.kalshi(app, url.path, params, demo=example or app.demo)
         route = url.path.removeprefix("/api/tape/")
         if url.path.startswith("/api/tape/") and route in ROUTES:
             source = app.sample if example or app.demo else app.tape
@@ -479,6 +493,53 @@ class Lookup:
                 return 502, {**result, "error": result["message"]}
             return 200, result
         return 404, {}
+
+    def kalshi(self, app, path, params, demo):
+        self.deadline_error = "Kalshi took too long to answer. Try again."
+        listing = path == "/api/kalshi/markets"
+        allowed = {"event", "series", "cursor"} if listing else {"ticker"}
+        if params.keys() - allowed or {"event", "series"} <= params.keys():
+            return 400, {"error": "invalid parameters"}
+        client = app.kalshi[demo]
+        try:
+            if listing:
+                data = client.listing(**params)
+                if data is None:
+                    return 404, dict(
+                        reason="unknown_filter",
+                        error="Kalshi refused this filter. "
+                        "Check the ticker and whether it is an event or a series.",
+                    )
+            else:
+                data = client.view(params.get("ticker"))
+                if data is None:
+                    return 404, dict(
+                        reason="unknown_ticker",
+                        error="Kalshi returned no market for this ticker. "
+                        "It may be too new or already archived.",
+                    )
+        except BadTicker:
+            return 400, dict(
+                reason="bad_ticker",
+                error="A ticker has only letters, digits, dots, hyphens and underscores.",
+            )
+        except CursorRefused:
+            return 409, dict(
+                reason="cursor_refused", error="This list cannot be continued. Load it again."
+            )
+        except Full:
+            message = (
+                "This dashboard limits its own requests to Kalshi, so the read was not completed. "
+                "Wait a few seconds and try again."
+            )
+        except Limited as exc:
+            message = (
+                "Kalshi is limiting requests from this computer. "
+                f"Try again in {exc.seconds} seconds."
+            )
+        else:
+            return 200, dict(demo=demo, **data)
+        return 503, dict(reason="busy", error=message)
 
     def overview(self, app, path, params, demo):
         if params.get("site", "polymarket") != "polymarket":
@@ -629,7 +690,8 @@ class Page(Lookup, Handler):
         self.response_lock = threading.Lock()
         self.responded = False
         self.expires = time.monotonic() + self.server.deadline
-        self.wallet = self.headers.get("X-Wallet", "")
+        if not path.startswith("/api/kalshi/"):
+            self.wallet = self.headers.get("X-Wallet", "")
         if path == "/api/wallet":
             try:
                 if self.local_wallet(app, url):

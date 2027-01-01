@@ -1,7 +1,7 @@
 // Private stdio adapter. All calculations come from the same modules as the app.
 import {readFileSync} from 'node:fs';
 import {checkReading, explain, sampleBaseline} from '../mobile/src/insights/evidence.ts';
-import {demoRecording, parseSnapshot, simulateFill, compareSizes, selectBook} from '../mobile/src/insights/fills.mjs';
+import {demoRecording, parseSnapshot, simulateFill, compareSizes} from '../mobile/src/insights/fills.mjs';
 import {profileTrades, compareTrades} from '../mobile/src/insights/dna.mjs';
 import {covered} from '../mobile/src/insights/periods.mjs';
 import {normalizeLeaderboard} from '../mobile/src/insights/discovery.mjs';
@@ -52,8 +52,10 @@ function calculate(job) {
   if (job.method === 'leaders') return normalizeLeaderboard(job.result,job.query);
   if (job.method === 'copy') {
     if(job.sample){
-      try{selectBook(demoRecording,job.request.asset,job.request.t+job.request.delayMs);}
-      catch{return null;}
+      const arrival=job.request.t+job.request.delayMs;
+      const frame=demoRecording.findLast(row=>row.t<=arrival);
+      if(!frame||arrival>demoRecording.at(-1).t)return {unavailable:'outside_bounds'};
+      if(frame.state!=='ok')return {unavailable:'recording_gap'};
     }
     return compareSizes(job.sample?demoRecording:[parseSnapshot(job.snapshot)],job.request,job.reference);
   }

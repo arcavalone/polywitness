@@ -99,7 +99,7 @@ class Books:
         require_mode(
             args,
             [] if sample else ["trade", "recording", "fee_bps"],
-            ["fee_bps", "limit_price"],
+            ["fee_bps", "limit_price", "horizon"],
         )
         trade = args.get(
             "trade",
@@ -112,10 +112,13 @@ class Books:
             or Decimal(trade["shares"]) >= Decimal(10) ** 18 / 2
         ):
             raise Problem("Check fee, price limit and doubled order size.")
-        t = trade_start(trade, 1500)
+        delays = (
+            (0, 1000, 5000, 30000) if args.get("horizon") == "seconds" else (0, 500, 1000, 1500)
+        )
+        t = trade_start(trade, delays[-1])
         recording = None if sample else self.library.recording(args["recording"])
         rows = []
-        for delay in (0, 500, 1000, 1500):
+        for delay in delays:
             snapshot = None
             if not sample:
                 try:
@@ -140,11 +143,10 @@ class Books:
                 snapshot=snapshot,
                 reference=trade.get("reported_price"),
             )
-            rows.append(
-                dict(delay_ms=delay, scenarios=scenarios)
-                if scenarios
-                else dict(delay_ms=delay, unavailable="recording_gap")
-            )
+            if sample and isinstance(scenarios, dict) and "unavailable" in scenarios:
+                rows.append(dict(delay_ms=delay, unavailable=scenarios["unavailable"]))
+            else:
+                rows.append(dict(delay_ms=delay, scenarios=scenarios))
         return dict(
             source=args["source"],
             recording=args.get("recording"),
@@ -152,7 +154,7 @@ class Books:
             fee_bps=fee,
             limit_price=args.get("limit_price"),
             results=rows,
-            note="Independent hypothetical taker orders. Positive adverseUsd is extra cost versus reported price on filled shares including assumed fees. Unknown without price or fill. No queue or future profit inferred. Public timestamps may have only second precision.",
+            note="Independent hypothetical taker orders. at_or_better requires a full fill at the reported price or better after assumed fees. Positive adverseUsd is extra cost on filled shares. Unavailable means unknown. No queue or future profit inferred. Public timestamps may have only second precision.",
         )
 
     def replay(self, args):

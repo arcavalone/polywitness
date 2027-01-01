@@ -205,6 +205,20 @@ class Control(unittest.TestCase):
         )
         return status, json.loads(body)
 
+    def checked_status(self):
+        """A saved-wallet scan may outlast the first status request."""
+        code, reply = self.ask("status")
+        if code == 200 and reply.get("expected") == "checking":
+            self.assertNotIn("confirmation", reply)
+            self.assertIsNone(self.window.confirmation)
+            scan = self.window.scan
+            self.assertIsNotNone(scan)
+            scan.thread.join(10)
+            self.assertFalse(scan.thread.is_alive(), "Saved wallet scan did not finish")
+            code, reply = self.ask("status")
+            self.assertNotEqual(reply.get("expected"), "checking")
+        return code, reply
+
     def interrupted_retry(self, end):
         from polywitness.wallet import collector as c
         from tests.test_collect import CIDS, venue
@@ -236,7 +250,8 @@ class Control(unittest.TestCase):
         with patch("polywitness.http.TokenBucket.wait"):
             c.collect(worker.root, ADDRESS, fake.client, 8)
             before = saved()
-            status = self.ask("status")[1]
+            code, status = self.checked_status()
+            self.assertEqual((code, status.get("expected")), (200, "retry"))
             try:
                 self.assertEqual(
                     self.ask(
@@ -251,7 +266,9 @@ class Control(unittest.TestCase):
                     self.assertEqual(self.ask("stop")[0], 200)
             finally:
                 release.set()
-                worker.thread.join(10)
+                if worker.thread is not None:
+                    worker.thread.join(10)
+                    self.assertFalse(worker.thread.is_alive())
         self.assertEqual(worker.job.state, "stopped")
         self.assertEqual(saved(), before)
 
@@ -271,7 +288,8 @@ class Control(unittest.TestCase):
         self.wire.request.side_effect = request
         with patch("polywitness.http.TokenBucket.wait"):
             c.collect(worker.root, ADDRESS, fake.client, 8)
-            status = self.ask("status")[1]
+            code, status = self.checked_status()
+            self.assertEqual((code, status.get("expected")), (200, "retry"))
             with patch.object(c, "SNAPSHOT_PAGE_LIMIT", 1):
                 self.assertEqual(
                     self.ask(
@@ -345,7 +363,7 @@ class Control(unittest.TestCase):
                 self.assertEqual(self.ask("status")[1]["expected"], "resume")
             self.assertEqual(scan.call_count, 1)
             c.file_for(folder, "activity").write_bytes(b"")
-            self.assertEqual(self.ask("status")[1]["expected"], "rebuild")
+            self.assertEqual(self.checked_status()[1]["expected"], "rebuild")
             self.assertEqual(scan.call_count, 2)
 
     def test_scan_retries_a_temporary_read_error(self):
@@ -359,11 +377,11 @@ class Control(unittest.TestCase):
         with patch("polywitness.http.TokenBucket.wait"):
             c.collect(worker.root, ADDRESS, fake.client, 8)
         with patch("polywitness.web.paired.checkpoint_data", side_effect=PermissionError):
-            code, reply = self.ask("status")
+            code, reply = self.checked_status()
         self.assertEqual((code, reply.get("reason")), (503, "busy"))
         self.assertNotIn("confirmation", reply)
         self.assertIsNone(worker.job)
-        self.assertEqual(self.ask("status")[1]["expected"], "retry")
+        self.assertEqual(self.checked_status()[1]["expected"], "retry")
 
     def test_malformed_completed_receipt(self):
         from polywitness.wallet import collector as c
@@ -393,10 +411,10 @@ class Control(unittest.TestCase):
         with patch("polywitness.http.TokenBucket.wait"):
             c.collect(worker.root, ADDRESS, venue().client, 2, 1)
         folder = c.directory(worker.root, ADDRESS)
-        offered = self.ask("status")[1]
+        offered = self.checked_status()[1]
         self.assertEqual(offered["expected"], "resume")
         c.file_for(folder, "activity").write_bytes(b"")
-        self.assertEqual(self.ask("status")[1]["expected"], "rebuild")
+        self.assertEqual(self.checked_status()[1]["expected"], "rebuild")
         self.assertIsNone(worker.job)
 
     def test_retry_validates_saved_files(self):
@@ -414,9 +432,9 @@ class Control(unittest.TestCase):
             with self.subTest(name=name):
                 path = c.file_for(folder, name)
                 data = path.read_bytes()
-                self.assertEqual(self.ask("status")[1]["expected"], "retry")
+                self.assertEqual(self.checked_status()[1]["expected"], "retry")
                 path.write_bytes(data + b"\n")
-                status = self.ask("status")[1]
+                status = self.checked_status()[1]
                 self.assertEqual(status["expected"], "rebuild")
                 self.assertNotIn("confirmation", status)
                 self.assertIsNone(worker.job)
@@ -425,7 +443,7 @@ class Control(unittest.TestCase):
         for value in ([], dict(pages=1, count=1, complete=True)):
             meta["positions"] = value
             c.save(folder, "meta", meta)
-            code, status = self.ask("status")
+            code, status = self.checked_status()
             self.assertEqual(code, 200)
             self.assertEqual(status["expected"], "rebuild")
 
@@ -440,14 +458,14 @@ class Control(unittest.TestCase):
         with patch("polywitness.http.TokenBucket.wait"):
             c.collect(worker.root, ADDRESS, fake.client, 8)
         folder = c.directory(worker.root, ADDRESS)
-        before = self.ask("status")[1]
+        before = self.checked_status()[1]
         self.assertEqual(before["expected"], "retry")
         rows = c.read(folder, "positions")
         meta = c.read(folder, "meta")
         receipt = c.save(folder, "positions", rows[:8])
         meta["positions"].update(receipt, complete=False, pages=1)
         c.save(folder, "meta", meta)
-        before = self.ask("status")[1]
+        before = self.checked_status()[1]
         self.assertEqual(before["expected"], "retry")
         for n in (16, 24):
             c.save(folder, "positions", rows[:n])
@@ -457,14 +475,14 @@ class Control(unittest.TestCase):
                 ],
                 409,
             )
-            idle = self.ask("status")[1]
+            idle = self.checked_status()[1]
             self.assertEqual(idle["expected"], "rebuild")
             self.assertNotIn("confirmation", idle)
             self.assertIsNone(worker.job)
         c.save(folder, "positions", rows[:8])
-        self.assertEqual(self.ask("status")[1]["expected"], "retry")
+        self.assertEqual(self.checked_status()[1]["expected"], "retry")
         c.save(folder, "positions", list(reversed(rows[:8])))
-        self.assertEqual(self.ask("status")[1]["expected"], "rebuild")
+        self.assertEqual(self.checked_status()[1]["expected"], "rebuild")
         self.assertIsNone(worker.job)
 
     def test_controls(self):

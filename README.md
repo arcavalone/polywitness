@@ -8,6 +8,24 @@ Polywitness records a public Polymarket order book and reconciles public wallet 
 
 **Optional Insights preview.** Compare wallet readings, follow a trader into a market and replay a portfolio against recorded depth. It is experimental, off by default and built from a source checkout. The Windows download and the dashboard installed by pip do not include it. [Insights guide](https://github.com/arcavalone/polywitness/blob/main/apps/mobile/README.md), [history files](https://github.com/arcavalone/polywitness/blob/main/apps/HISTORY.md), [research MCP server](https://github.com/arcavalone/polywitness/blob/main/apps/research_mcp/README.md)
 
+## Could you match that trade?
+
+Try a synthetic buy order for **20 shares** at a reference price of **50¢**. The same order gets three different answers depending on when it arrives.
+
+| Arrival delay | Shares filled | Cost with a 1% fee |
+| --- | ---: | ---: |
+| At the start | 20 of 20 | $10.5040 |
+| Half a second | 12 of 20 | $6.3731 |
+| One second | Unknown | Unknown |
+
+At half a second, only 12 shares were visible. The cost covers those shares alone. At one second, the recording has a gap, so we can't say how many shares would have filled.
+
+[Set up the research MCP](https://github.com/arcavalone/polywitness/blob/main/apps/research_mcp/README.md#start-and-verify) from the source checkout with Python 3.14 and Node.js 22.18 or later. Try this prompt.
+
+> Use Polywitness `compare_execution` with `source` set to `sample` and `fee_bps` set to `"100"`. Compare the 20-share results at 0, 500 and 1,000 ms. Show what filled, what it cost and where the evidence runs out.
+
+The sample works offline. Actual trades require matching recorded depth. A simulation cannot establish queue position or guarantee execution.
+
 ![Dashboard in dark mode with the order book beside the wallet result, the cash behind it, a claim check, results by market and the activity ledger](https://github.com/arcavalone/polywitness/raw/main/docs/images/dashboard.png)
 
 *The built-in demo. All data shown is synthetic.*
@@ -101,6 +119,27 @@ For Pump.fun:
 - Trades are read from a public Solana node when you choose **Read trades**. This is slow on purpose, because the node refuses faster reads. The page says how many transactions it read, could not read, or found failed.
 - Trades made through some trading services are recorded under the service's own account, so they may be missing.
 - Coins appear by address, because anyone can give a coin any name. A row says **Pump.fun coin** only when the trade itself proves it.
+
+### Kalshi markets
+
+Choose **Kalshi markets** at the top of the audit page, or enter
+`http://127.0.0.1:8710/kalshi` in your browser. The dashboard asks Kalshi for nothing
+until you choose **Load markets**. You can narrow the list by event or series ticker.
+The list shows open markets, up to 50 markets per page, newest first as Kalshi lists them.
+This is not a ranking. Combination markets are left out.
+
+Compare the Yes bid and ask, last price, 24-hour volume and closing time. Open a market
+to read its primary rules, see both sides of the order book and inspect anonymous trades.
+Kalshi's secondary rules are not shown here.
+The page works out asks for $1 yes/no markets from bids on the opposite side.
+Figures can lag the exchange by several seconds. Choose **Refresh** for another reading.
+
+Polywitness writes nothing from Kalshi to disk and offers no export. These markets are
+absent from the recorder, the MCP server and the paired phone. The Insights desktop
+program serves the standard page beside Insights. It is not part of the Insights feature.
+
+Polywitness is not affiliated with or endorsed by Kalshi. Kalshi's own terms apply to its
+data, so read them on its website before you load markets.
 
 ### Collect from the page
 

@@ -90,11 +90,33 @@ class Lifetime(unittest.TestCase):
         proc.send_signal.assert_called_once()
         proc.kill.assert_not_called()
 
+    def test_guard_refuses_to_launch_when_setup_consumes_the_window(self):
+        from unittest.mock import Mock, patch
+
+        from polywitness.connect import lifetime
+
+        stdin = Mock()
+        stdin.buffer.read.return_value = b"1"
+        for now in (100, 101):
+            with (
+                self.subTest(now=now),
+                patch.object(lifetime, "time") as clock,
+                patch.object(lifetime.sys, "stdin", stdin),
+                patch.object(lifetime.sys, "argv", ["guard", "100", "stand-in"]),
+                patch.object(lifetime.subprocess, "Popen", side_effect=AssertionError) as spawn,
+            ):
+                clock.monotonic.return_value = now
+                self.assertEqual(lifetime.guard(), 0)
+                spawn.assert_not_called()
+
     def check_deadline(self, mode):
         from polywitness.connect.lifetime import Foreground
 
         grace = 5 if os.name == "nt" else 3
-        deadline = time.monotonic() + 2
+        # A cold Windows guard and its stand-in both need to start before
+        # the signal handler can report a request. Keep the grace period
+        # and every assertion relative to the original absolute deadline.
+        deadline = time.monotonic() + (7 if os.name == "nt" else 2)
         handle = Foreground(
             [sys._base_executable, "-c", DEADLINE_CHILD, mode], deadline=deadline
         )

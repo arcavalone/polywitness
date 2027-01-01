@@ -62,7 +62,7 @@ class Desktop(unittest.TestCase):
             self.assertFalse(server.api.demo)
 
     def test_pages(self):
-        for path in ["/overview", "/", "/icon.png", "/api/overview"]:
+        for path in ["/overview", "/", "/icon.png", "/kalshi", "/api/overview"]:
             code, headers, body = self.request(path)
             self.assertEqual(code, 200, path)
             self.assertTrue(body)
@@ -78,7 +78,7 @@ class Desktop(unittest.TestCase):
         self.assertEqual(manifest["start_url"], "/overview")
         for icon in manifest["icons"]:
             self.assertEqual(self.request(icon["src"])[0], 200)
-        for url in ["/", "/overview"]:
+        for url in ["/", "/overview", "/kalshi"]:
             _, headers, html = self.request(url)
             self.assertIn("manifest-src 'self'", headers["Content-Security-Policy"])
             self.assertIn(desktop.AppPage.manifest.encode(), html)

@@ -70,6 +70,13 @@ The page shows the site's figures and says so. The label beside the all-time res
 and red only repeat the sign of a figure, and an amount that rounds to zero has neither. Loading a wallet clears the
 one before it. Rows come before the four cards, because the cards need the largest requests.
 
+## Kalshi markets
+
+A single column holds the list or the selected market. The notice above the filter stays
+visible in both views. Before the first request it states independence and read-only
+access, and points to Kalshi's terms. Exact figures sit under column headings on wide
+screens and beside their labels in stacked rows at 740 pixels or less.
+
 ## Replay
 
 A recording reports its earliest and latest receive times. The slider

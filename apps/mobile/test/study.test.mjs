@@ -5,6 +5,17 @@ import {saveNote,monitorTarget,emptyStudy,canReplace,validateStudy} from '../src
 import {blank,encode,restore,toggle} from '../src/library.ts';
 
 const buy={asset:'1',side:'buy',t:1000,shares:'10',feeBps:'100'};
+test('matching a price requires the entire requested size after assumed fees',()=>{
+  const result=(params,price)=>compareSizes(demoRecording,{...buy,...params},price)[0].match;
+  assert.equal(result({},'0.51106'),'at_or_better');
+  assert.equal(result({},'0.511059999999'),'worse');
+  assert.equal(result({limit:'.5'},'.9'),'insufficient');
+  assert.equal(result({limit:'.1'},'.9'),'insufficient');
+  assert.equal(result({},null),'no_reference');
+  assert.equal(result({side:'sell',shares:'1'},'.4752'),'at_or_better');
+  assert.equal(result({side:'sell',shares:'1'},'.48'),'worse');
+  assert.throws(()=>result({delayMs:30000},'.5'),/coverage/);
+});
 test('the monitor does not replace a newer dated observation with stale or undated PnL',()=>{
   const w={site:'polymarket',address:'A',demo:false,asOf:2000,venueAsOf:1900,value:1,unit:'USD',metric:'PnL'};
   for(const venueAsOf of [1899,1900,undefined])assert.equal(canReplace(w,{...w,asOf:3000,venueAsOf}),false);
